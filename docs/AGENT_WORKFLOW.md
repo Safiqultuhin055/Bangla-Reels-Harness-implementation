@@ -1,0 +1,62 @@
+# Agent Workflow
+
+## Graph
+
+```
+START
+  │
+  ▼
+generate_story ──► direct_scenes ──► story_qa ──┬── passed ──────────────────────────────┐
+  ▲                     ▲                       │                                         ▼
+  │                     │                       └── failed & auto-revisions left        human_approval  ⏸ interrupt()
+  │                revise_scenes ◄── auto_revise ◄┘  (default max 1)                       │
+  │                     ▲              (target = story|scenes)                             │
+  │                     └──────────── revision_requested (target=scenes) ◄─────────────────┤
+  └────────────────────────────────── revision_requested (target=story)  ◄─────────────────┤
+                                                                     rejected ──► END ◄────┤
+                                                                     approved ─────────────┘
+                                                                         ▼
+                                              media_production ──► render_video ──► video_qa ──► END
+```
+
+Source: `backend/app/workflows/reel_graph.py`. State (`ReelState`) holds only `project_id`, `actor_id`, `story_draft_id`, QA/revision flags, `decision` and `render_id`.
+
+## The six agents
+
+| # | Agent | Code | Input → Output |
+|---|---|---|---|
+| 1 | **Story Generator** | `agents/story_generator.py` | Project brief (+ revision feedback, previous draft, titles of the user's other stories to avoid repetition) → `StoryOutput`: title, category, audience, hook, summary, full story, climax, ending, moral, shared English `visual_style` |
+| 2 | **Scene Director** | `agents/scene_director.py` | Story + timing table with a Bangla word budget per scene → exactly 7 `SceneOutput`s: description, English visual prompt, character description, camera, lighting, mood, Bangla narration, short Bangla on-screen text, transition. **Timing is assigned by code, not by the LLM.** |
+| 3 | **Story QA** | `agents/story_qa.py` | Story + timed scenes → report. Rule checks: scene count, contiguous timing, Bengali-script ratio, narration words per second, duplicate content, on-screen text length. LLM review: 5 scores (0–10), safety flag, issues. **Pass** requires: LLM review available, safe, no critical issue, no major rule issue, average ≥ 6, every score ≥ 4. |
+| 4 | **Human Approval** | `reel_graph.human_approval` + `/approve`, `/reject`, `/request-revision` | Pauses the graph with `interrupt()`. Resumed with `Command(resume={decision, feedback, actor_id, target})`. Every decision is stored in `approvals`. |
+| 5 | **Media Production** | `services/pipeline.step_media_production` | For each scene: image (placeholder / ComfyUI; uploads are kept), Bangla TTS WAV (cached by a hash of text, engine, voice and speed), validation of audio length. Fails clearly if TTS is unavailable. |
+| 6 | **Final Video QA** | `agents/video_qa.py` | MP4 → checks: file exists, ffprobe readable, H.264, exact resolution, 9:16, yuv420p, AAC audio present, audible (mean volume > −55 dB), duration vs. timeline (±0.5 s) and vs. target (±tolerance, default 2 s), full decode without errors, scene order 1..7, burned subtitles with ≥ 7 caption cues. Project becomes `completed` only if all critical checks pass. |
+
+## LLM output validation
+
+- `OllamaCloudClient.generate_structured()` asks for JSON (`response_format=json_object`, with automatic fallback if the model rejects it). It extracts the JSON (strips `<think>` blocks and code fences, tolerates trailing commas) and validates it with Pydantic.
+- Viewer-facing fields must be **Bangla script** (Bengali-letter ratio ≥ 60–80 % depending on the field). English answers are rejected.
+- If validation fails, the exact validator messages are sent back to the model and the request is retried, up to 3 attempts for story and scenes and 2 for QA. Truncated output (`finish_reason=length`) is also retried.
+- Transport errors (429, 5xx, connection) are retried with backoff by the OpenAI SDK (`OLLAMA_MAX_RETRIES`), then mapped to `LLMAuthError`, `LLMModelNotFoundError`, `LLMRateLimitError`, `LLMTimeoutError`, `LLMConnectionError` or `LLMResponseError`, each with a safe message.
+- Every call (success or error) is logged in `ai_generation_logs`: agent, model, attempts, tokens, latency, error, and a response excerpt (≤ 20 kB).
+
+## Project status machine
+
+```
+draft ─generate-story─► generating_story ─► awaiting_approval ─approve─► approved ─► generating_media ─► media_ready ─► rendering ─► completed
+  ▲                                            │    ▲   │                                                                   │
+  │                                            │    │   └─request-revision─► revising ─┘                                    └─ video QA fail ─► failed
+  └────────────── generate-story ◄── rejected ◄┘reject                                         any running state ── error ──► failed ─retry─► (resume)
+```
+
+The server computes `available_actions` for each status (e.g. `approve`, `edit_story`, `render`, `retry`, `download`). The UI shows only those buttons.
+
+## Recovery and retry
+
+| Situation | Behaviour |
+|---|---|
+| Server restarts while the graph is paused for approval | Nothing is lost. The checkpoint is in PostgreSQL and the next approve/reject resumes it. Covered by `tests/test_persistence.py`. |
+| Server restarts mid-job | On startup, `recover_interrupted_jobs()` marks the project `failed` ("server restarted…") and the workflow `interrupted`. **Retry** resumes the graph from the last completed node. |
+| LLM/TTS/FFmpeg error | Project goes to `failed` with the error message. **Retry** chooses one of: resume the graph, restore a pending approval, rerun media and render (if already approved), re-arm the approval checkpoint, or restart. |
+| Video QA fails because of content (e.g. narration longer than its scene → `duration_target`) | Retry would render the same content again, so the failure message names the scenes that overran and points to **Edit & re-approve** (`POST /reopen`). It creates a new, unapproved story version; edit it, then approve again. Covered by `test_video_too_long_can_be_reopened_edited_and_reapproved`. |
+| Manual re-runs | `generate-storyboard` and `qa` (while awaiting approval); `generate-media` and `render` (after approval). These reuse the same pipeline functions. |

@@ -1,0 +1,30 @@
+# OPTIONAL. Only needed if you do not want to use a native PostgreSQL installation.
+# Starts PostgreSQL 16 on localhost:5433 (5432 is usually taken by a native install).
+#
+#   docker compose up -d db
+#   # then in backend/.env:
+#   DATABASE_URL=postgresql+psycopg://bangla_reels:${POSTGRES_PASSWORD}@localhost:5433/bangla_reels
+#   TEST_DATABASE_URL=postgresql+psycopg://bangla_reels:${POSTGRES_PASSWORD}@localhost:5433/bangla_reels_test
+#
+# Set POSTGRES_PASSWORD in a root-level .env file (git-ignored) before the first start.
+services:
+  db:
+    image: postgres:16
+    container_name: bangla-reels-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: bangla_reels
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: bangla_reels
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./scripts/docker-init-test-db.sql:/docker-entrypoint-initdb.d/10-test-db.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bangla_reels -d bangla_reels"]
+      interval: 5s
+      retries: 10
+
+volumes:
+  pgdata:

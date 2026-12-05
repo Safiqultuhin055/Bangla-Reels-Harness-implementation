@@ -1,0 +1,22 @@
+[project]
+name = "bangla-reels-harness-backend"
+version = "1.0.0"
+description = "FastAPI + LangGraph backend for AI-generated Bangla emotional Facebook Reels"
+requires-python = ">=3.12"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra --strict-markers"
+markers = [
+    "live: calls the real Ollama Cloud API (opt-in: set RUN_LIVE_OLLAMA=1)",
+    "tts: needs the optional local TTS stack (torch + transformers, MMS model download)",
+    "slow: takes more than ~10 seconds",
+]
+filterwarnings = [
+    "ignore::DeprecationWarning:passlib.*",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"

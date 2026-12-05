@@ -1,0 +1,53 @@
+# Secrets
+.env
+*.env
+!.env.example
+Postgres User pass port.txt
+*credential*.txt
+*password*.txt
+Olama key.txt
+Ollama key.txt
+Google Gimini Key .txt
+*[Gg]emini*[Kk]ey*.txt
+*[Gg]imini*[Kk]ey*.txt
+*api*key*.txt
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.coverage
+htmlcov/
+*.egg-info/
+
+# Node / frontend
+node_modules/
+frontend/dist/
+*.tsbuildinfo
+
+# Generated media (keep folder skeleton only)
+media/**
+!media/.gitkeep
+!media/*/
+!media/*/.gitkeep
+
+# Local model caches / TTS models
+models/
+.cache/
+
+# Backups
+backups/
+*.dump
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Local env variants / tool settings
+.env.*
+!.env.example
+.claude/settings.local.json

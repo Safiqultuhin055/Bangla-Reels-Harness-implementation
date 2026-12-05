@@ -1,0 +1,6 @@
+# Optional: local Bangla TTS via Meta MMS (facebook/mms-tts-ben, VITS, runs on CPU).
+# Licence of the MMS model: CC-BY-NC 4.0 (non-commercial) - see docs/TTS_SETUP.md.
+# Install with:  .\.venv\Scripts\pip.exe install -r requirements-tts.txt
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch>=2.15
+transformers>=5.26,<6
