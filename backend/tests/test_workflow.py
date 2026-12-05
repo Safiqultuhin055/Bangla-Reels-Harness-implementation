@@ -302,3 +302,47 @@ def test_video_too_long_can_be_reopened_edited_and_reapproved(client, editor, vi
     assert [(a["decision"], a["story_version"]) for a in d["approvals"]] == [("approved", 2), ("approved", 1)]
     hist = client.get(f"{API}/projects/{pid}/history", headers=auth(editor)).json()
     assert len(hist["story_versions"]) == 2
+
+
+def _use(llm, tts):
+    from app.services import deps as deps_module
+    from app.services.images import PlaceholderImageProvider
+
+    deps_module.set_dependencies(deps_module.Dependencies(lambda rt: llm, lambda rt: tts,
+                                                          lambda rt: PlaceholderImageProvider()))
+
+
+def test_overlong_narration_is_shortened_before_qa(client, editor, fake_tts):
+    """A storyboard whose scene 7 is far too long is fixed by one small request, not a full rewrite."""
+    from tests.fakes import SHORT_FIX, FakeLLM
+
+    llm = FakeLLM(long_scenes=(7,))
+    _use(llm, fake_tts)
+    pid = _create(client, editor)
+    client.post(f"{API}/projects/{pid}/generate-story", headers=auth(editor))
+    d = _detail(client, editor, pid)
+    assert d["status"] == "awaiting_approval", d["status_message"]
+    assert d["story"]["scenes"][6]["narration"] == SHORT_FIX
+    assert d["story"]["qa_passed"] is True and d["story"]["version"] == 1
+    assert llm.count("NarrationFixOutput") == 1 and llm.count("StoryboardOutput") == 1  # no automatic rewrite
+    fix_prompt = next(m for name, m in llm.calls if name == "NarrationFixOutput")[1]["content"]
+    assert "Scene 7 (5s) - SHORTEN to at most 11 words (now 21)" in fix_prompt
+    assert "Scene 1 (5s) - keep as is" in fix_prompt
+    hist = client.get(f"{API}/projects/{pid}/history", headers=auth(editor)).json()
+    assert "narration_fitter" in {log["agent"] for log in hist["generation_logs"]}
+    assert any("scene 7: 21→6 words" in a["message"] for a in hist["audit"])
+
+
+def test_unfixable_narration_falls_back_to_qa_revision(client, editor, fake_tts):
+    from tests.fakes import FakeLLM
+
+    llm = FakeLLM(long_scenes=(7,), fix_narration=False)
+    _use(llm, fake_tts)
+    pid = _create(client, editor)
+    client.post(f"{API}/projects/{pid}/generate-story", headers=auth(editor))
+    d = _detail(client, editor, pid)
+    assert d["status"] == "awaiting_approval"
+    # two fitter rounds per storyboard, then Story QA flags it and the usual automatic revision runs once
+    assert llm.count("StoryboardOutput") == 2 and llm.count("NarrationFixOutput") == 4
+    assert d["story"]["qa_passed"] is False
+    assert any(i["category"] == "narration_length" for i in d["story"]["qa_report"]["issues"])

@@ -322,7 +322,7 @@ class SettingsUpdate(BaseModel):
     gemini_model: str | None = Field(default=None, max_length=200)
     llm_temperature: float | None = None
     max_qa_auto_revisions: int | None = None
-    tts_engine: Literal["mms", "espeak", "piper"] | None = None
+    tts_engine: Literal["mms", "espeak", "piper", "gemini"] | None = None
     tts_speed: float | None = None
     tts_voice: str | None = Field(default=None, max_length=500)
     image_provider: Literal["placeholder", "comfyui"] | None = None
@@ -337,5 +337,5 @@ class SettingsUpdate(BaseModel):
 
 class TTSPreviewRequest(BaseModel):
     text: str = Field(min_length=2, max_length=500)
-    engine: Literal["mms", "espeak", "piper"] | None = None
+    engine: Literal["mms", "espeak", "piper", "gemini"] | None = None
     speed: float | None = Field(default=None, ge=0.7, le=1.3)

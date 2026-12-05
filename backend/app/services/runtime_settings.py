@@ -26,9 +26,9 @@ class RuntimeSettings(BaseModel):
     llm_temperature: float = Field(default=0.8, ge=0.0, le=1.5)
     max_qa_auto_revisions: int = Field(default=1, ge=0, le=3)
 
-    tts_engine: Literal["mms", "espeak", "piper"] = "mms"
+    tts_engine: Literal["mms", "espeak", "piper", "gemini"] = "mms"
     tts_speed: float = Field(default=1.0, ge=0.7, le=1.3)
-    tts_voice: str = ""  # espeak voice name / piper model path override; empty = engine default
+    tts_voice: str = ""  # espeak voice / piper model path / Gemini voice name (e.g. Kore); empty = engine default
 
     image_provider: Literal["placeholder", "comfyui"] = "placeholder"
 
@@ -48,7 +48,7 @@ class RuntimeSettings(BaseModel):
 
 def env_defaults(settings: Settings | None = None) -> RuntimeSettings:
     s = settings or get_settings()
-    engine = s.tts_engine if s.tts_engine in {"mms", "espeak", "piper"} else "mms"
+    engine = s.tts_engine if s.tts_engine in {"mms", "espeak", "piper", "gemini"} else "mms"
     provider = s.image_provider if s.image_provider in {"placeholder", "comfyui"} else "placeholder"
     return RuntimeSettings(
         llm_provider=s.llm_provider if s.llm_provider in LLM_PROVIDERS else "ollama",  # type: ignore[arg-type]

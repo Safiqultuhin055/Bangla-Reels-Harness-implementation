@@ -10,6 +10,14 @@ The whole pipeline is built and tested end to end: brief → story → 7 scenes 
 
 **Text AI: Gemini active, local Ollama kept as an option (2026-12-05).** Settings → Story AI switches between **Local (Ollama)** and **Gemini API key** (`LLM_PROVIDER`, runtime override `llm_provider`). The Gemini key is in `backend/.env` (`GEMINI_API_KEY`, model `gemini-flash-latest`). Live chain (story → 7 scenes → QA) on Gemini: **86 s**, every step valid on the first attempt, QA score 8.6. On this key, Pro models return 429 (free tier) and `gemini-2.5-*` returns 404 (retired).
 
+**Improvements on 2026-12-05 (after the provider switch):**
+- **Git:** repository initialised with an initial commit. All secrets are excluded, checked by scanning the staged files for the real values in `.env`.
+- **Gemini voice** (`TTS_ENGINE=gemini`): natural, emotional Bangla. A transcription check returned the input text almost exactly (rated 8/10, Bangladeshi accent).
+  - The free key allows 10 TTS requests per day, so MMS stays the default.
+  - Only the narration is sent, because style prompts were sometimes read aloud. A length guard and a fail-fast daily-quota message are in place.
+- **Gemini images:** not possible on this key. Every image model returns 429 (free-tier quota 0), so images stay placeholders until billing is enabled.
+- **Narration fitter:** after the Scene Director, any line over its word budget is rewritten by one small request. This avoids failed QA, full storyboard rewrites (≈9 min locally) and videos that overrun the target length.
+
 **Local mode (free, slow).** The cloud account has no credits, so `backend/.env` points to a local Ollama server (`http://localhost:11434/v1`, model `bangla-gemma4-12b`). That model was built from the Gemma-4-12B QAT GGUF already on disk (LM Studio, `E:\Ollama\Models`), with `num_ctx 16384` and `OLLAMA_REASONING_EFFORT=none` (6× faster).
 - On this CPU one full story takes about 30 minutes: story ~3 min, 7 scenes ~8 min, QA ~5 min, plus one automatic revision.
 - Bangla grammar scored 9/10. Story logic and the 5-second word budget are weaker than a large cloud model.
@@ -44,7 +52,7 @@ Bug found during live setup and fixed: openai 3.x rejected the `httpx.Timeout` o
 | 4. Human approval | ✅ Done | `interrupt()`/`Command(resume)`, approve / reject / revise (story or scenes), approval history, edits while paused, PostgresSaver persistence, restart-safe, crash recovery and retry |
 | 5. Media generation | ✅ Done (images: placeholder) | Placeholder images, ComfyUI adapter (not live-tested, no ComfyUI here), validated per-scene uploads, MMS Bangla TTS (tested), SRT + ASS subtitles, music upload |
 | 6. Video rendering | ✅ Done | Ken Burns clips, xfade, burned Bangla subtitles, narration fitting, ducked music, H.264/AAC 1080×1920, preview mode, Final Video QA |
-| 7. Finalization | ✅ Mostly done | 100 automated tests passing, security controls, 11 documents, PowerShell scripts. Pending: live Ollama run, your own listening review of the TTS voice |
+| 7. Finalization | ✅ Mostly done | 112 automated tests passing, security controls, 11 documents, PowerShell scripts. Pending: live Ollama run, your own listening review of the TTS voice |
 
 ## Feature matrix
 
@@ -72,7 +80,7 @@ Bug found during live setup and fixed: openai 3.x rejected the `httpx.Timeout` o
 `cd backend; .\.venv\Scripts\python.exe -m pytest` on 2026-12-05, against your PostgreSQL 18 (`bangla_reels_test`):
 
 ```
-100 passed, 2 skipped in 137.42s
+112 passed, 2 skipped in 135.91s
 ```
 
 Live (`RUN_LIVE_OLLAMA=1`, provider Gemini): `2 passed in 86.60s`.
@@ -97,6 +105,8 @@ Live (`RUN_LIVE_OLLAMA=1`, provider Gemini): `2 passed in 86.60s`.
   - duplicate → re-arm approval
   - Video QA too long → reopen → edit → re-approve (only the edited scene is re-voiced)
   - provider switch (Gemini / Ollama): client construction, request shape, Gemini error mapping, settings API
+  - Gemini TTS (mocked HTTP): WAV and raw PCM output, speed, key handling, daily-quota fail-fast, short retry, length guard
+  - narration fitter: only overlong scenes are rewritten, partial fixes, second round, fallback to QA revision
   - double-decision guard
   - busy-workflow guard
   - crash after approval → recovery

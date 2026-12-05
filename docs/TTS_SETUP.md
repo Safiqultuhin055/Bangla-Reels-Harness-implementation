@@ -1,4 +1,4 @@
-# Local Bangla Text-to-Speech
+# Bangla Text-to-Speech
 
 ## Evaluation on the target PC (December 2026)
 
@@ -7,6 +7,7 @@
 | **Meta MMS-TTS `facebook/mms-tts-ben`** (VITS, via `transformers`) | Native Bengali script | ✅ (`requirements-tts.txt`) | Natural, clear, slightly synthetic; single female voice | **RTF ≈ 0.27** (13 s of audio in ~3.5 s); first load ~50 s including the ~150 MB download | **CC-BY-NC 4.0, non-commercial** | **Default.** Works offline, tested. |
 | espeak-ng (`bn` voice) | Yes | ❌ not installed | Robotic, intelligible | Instant | GPL-3.0 | Fallback for testing pipelines only |
 | Piper | Engine yes; **no official Bangla voice** | ❌ | Depends on the voice you supply | Fast | MIT engine; voice licence varies | Use if you obtain or train a Bangla `.onnx` voice |
+| **Google Gemini TTS `gemini-3.8-flash-tts`** (cloud, `TTS_ENGINE=gemini`) | Native Bengali; Bangladeshi accent | ✅ (uses `GEMINI_API_KEY`) | **Natural and emotional.** A transcription check returned the input text almost word for word (rated 8/10) | ~3–8 s per scene, network-bound | Gemini API terms; narration text is sent to Google | **Best quality**, but a free key allows only **10 requests per day** (one Reel = 7). Needs billing for regular use |
 | Windows SAPI / OneCore | Only English voices on this PC (David, Zira, Mark) | – | – | – | – | **Rejected:** would mean an English voice reading Bangla |
 | Coqui XTTS-v2 | No Bengali | – | – | – | – | Not usable |
 | AI4Bharat Indic Parler-TTS | Yes (Bengali) | ❌ | High, controllable | Very slow on CPU (0.9B parameters) | Apache-2.0 | Possible future engine on better hardware |
@@ -29,6 +30,24 @@ Or use **Settings → Preview voice** in the UI.
 
 1. A Piper or VITS Bangla voice whose licence allows commercial use (train one, or license one), configured through the `piper` engine.
 2. A commercial cloud TTS with Bangla voices (for example Azure `bn-BD` neural voices or Google Cloud TTS `bn-IN`). This is **not implemented**. It would be a paid service, and you would need to approve it. The `TTSEngine` interface (`services/tts/engines.py`) is designed so that a new engine is one small class.
+
+## Gemini voice (cloud)
+
+```ini
+TTS_ENGINE=gemini            # or choose "Gemini" in Settings > Voice
+GEMINI_API_KEY=...           # same key as the text AI
+GEMINI_TTS_MODEL=gemini-3.8-flash-tts
+GEMINI_TTS_VOICE=Kore        # prebuilt voice; Settings > Voice override can change it (e.g. Puck, Charon)
+```
+
+How the engine behaves (tested on 2026-12-05):
+- **Only the narration text is sent.** Style instructions such as "Say warmly: ..." were sometimes spoken aloud (up to 14 s of English before a 6-word line). The model already reads emotionally from the text itself. `systemInstruction` is rejected by the TTS models.
+- **Guard:** audio longer than about 3× normal Bangla pace is rejected, so it never reaches a video.
+- **Speed:** Gemini has no speed parameter, so `TTS_SPEED` is applied afterwards with FFmpeg `atempo`.
+- **Quotas:**
+  - A short rate limit (a few seconds) is retried automatically.
+  - When the **daily** quota runs out, the job fails immediately with a clear message. Voices already made are kept, so **Retry** continues with the remaining scenes.
+- **Fallback:** the app never switches to another voice on its own. Choose MMS in Settings if you need offline or unlimited synthesis.
 
 ## Install
 
@@ -63,7 +82,7 @@ TTS_PIPER_MODEL_PATH=C:\voices\bn_BD-voice.onnx
 |---|---|---|
 | Engine | `TTS_ENGINE` or Settings | `mms` |
 | Speed | `TTS_SPEED` or Settings (0.7–1.3) | 1.0 |
-| Voice override | Settings → Voice (espeak voice name or Piper model path) | engine default |
+| Voice override | Settings → Voice (Gemini voice name, espeak voice name or Piper model path) | engine default |
 | MMS model id | `TTS_MMS_MODEL` | `facebook/mms-tts-ben` |
 
 ## How narration is produced

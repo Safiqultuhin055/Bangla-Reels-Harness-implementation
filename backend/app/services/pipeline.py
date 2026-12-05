@@ -19,6 +19,7 @@ from datetime import UTC, datetime
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
+from app.agents.narration_fitter import NarrationFitterAgent
 from app.agents.scene_director import SceneDirectorAgent
 from app.agents.story_generator import StoryBrief, StoryGeneratorAgent
 from app.agents.story_qa import StoryQAAgent
@@ -237,13 +238,25 @@ def step_direct_scenes(project_id: uuid.UUID, draft_id: uuid.UUID, *, feedback: 
         project.status_message = "Directing 7 scenes"
         project.progress = max(project.progress, 45)
 
-    agent = SceneDirectorAgent(_llm(rt), temperature=max(rt.llm_temperature - 0.1, 0.2))
+    llm = _llm(rt)
+    agent = SceneDirectorAgent(llm, temperature=max(rt.llm_temperature - 0.1, 0.2))
     try:
         timed, result = agent.run(story, slots, feedback=feedback)
     except LLMError as exc:
         with session_scope() as db:
             _log_ai(db, project_id, draft_id, agent.name, rt.llm_model, error=exc)
         raise
+
+    # Targeted fix for the most common failure: narration longer than its scene's time slot.
+    fitter, fit, fit_error = NarrationFitterAgent(llm), None, None
+    if fitter.overlong(timed):
+        with session_scope() as db:
+            load_project(db, project_id).status_message = "Shortening narration that is too long for its scene"
+        try:
+            timed, fit = fitter.run(story, timed)
+        except LLMError as exc:  # not fatal: Story QA will still flag the long lines
+            logger.warning("Narration fitter failed: %s", exc.message)
+            fit_error = exc
 
     with session_scope() as db:
         draft = db.get(StoryDraft, draft_id)
@@ -261,6 +274,14 @@ def step_direct_scenes(project_id: uuid.UUID, draft_id: uuid.UUID, *, feedback: 
         _log_ai(db, project_id, draft_id, agent.name, rt.llm_model, result=result)
         audit.record(db, "storyboard.generated", f"7 scenes generated for story v{draft.version}",
                      project_id=project_id, actor_id=actor_id)
+        for fit_result in (fit.results if fit else []):
+            _log_ai(db, project_id, draft_id, fitter.name, rt.llm_model, result=fit_result)
+        if fit_error is not None:
+            _log_ai(db, project_id, draft_id, fitter.name, rt.llm_model, error=fit_error)
+        if fit and fit.summary():
+            audit.record(db, "storyboard.narration_fitted", fit.summary(), project_id=project_id, actor_id=actor_id,
+                         details={"fixed": {str(k): v for k, v in fit.fixed.items()},
+                                  "still_too_long": fit.still_too_long})
 
 
 # --------------------------------------------------------------------------- Agent 3

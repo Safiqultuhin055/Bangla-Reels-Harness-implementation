@@ -187,3 +187,45 @@ def test_cues_stay_inside_scene_and_srt_format(tmp_path):
     assert srt.startswith("1\n00:00:00,250 --> ")
     ass = write_ass(cues, tmp_path / "a.ass", font="Nirmala UI").read_text(encoding="utf-8")
     assert "PlayResX: 1080" in ass and "Style: Caption,Nirmala UI" in ass and "রাহাত" in ass
+
+
+def test_narration_fitter_applies_only_valid_fixes():
+    import json as _json
+
+    from app.agents.narration_fitter import NarrationFitterAgent
+    from app.agents.scene_director import TimedScene
+    from app.schemas.ai_outputs import SceneOutput
+    from app.services.llm.ollama_client import LLMResult, StructuredResult
+    from tests.fakes import LONG_NARRATION, storyboard
+
+    board = storyboard(long_scenes=(1, 7))
+    durations = [5, 10, 10, 10, 10, 10, 5]
+    scenes = [TimedScene(SceneOutput.model_validate(s), sum(durations[:i]), durations[i])
+              for i, s in enumerate(board["scenes"])]
+    replies = [
+        {"scenes": [{"scene_number": 1, "narration": "একটি চিঠি সব বদলে দিল।"},     # fits
+                    {"scene_number": 7, "narration": LONG_NARRATION},               # still too long
+                    {"scene_number": 3, "narration": "এটা বদলানো যাবে না।"}]},       # not a target: ignored
+        {"scenes": [{"scene_number": 7, "narration": "মায়ের ভালোবাসা কখনো ফুরায় না।"}]},
+    ]
+
+    class Scripted:
+        def __init__(self):
+            self.prompts = []
+
+        def generate_structured(self, messages, schema, **_):  # noqa: ANN001
+            self.prompts.append(messages[1]["content"])
+            payload = replies[len(self.prompts) - 1]
+            raw = _json.dumps(payload, ensure_ascii=False)
+            return StructuredResult(schema.model_validate(payload), 1, [LLMResult(raw, "m")], raw)
+
+    llm = Scripted()
+    agent = NarrationFitterAgent(llm)
+    assert agent.overlong(scenes) == {1: 11, 7: 11}
+    fixed, report = agent.run({"title": "t", "hook": "h"}, scenes)
+    assert len(llm.prompts) == 2 and "SHORTEN" in llm.prompts[1] and "Scene 1 (5s) - keep as is" in llm.prompts[1]
+    assert fixed[0].scene.narration == "একটি চিঠি সব বদলে দিল।"
+    assert fixed[2].scene.narration == board["scenes"][2]["narration"]
+    assert fixed[6].scene.narration == "মায়ের ভালোবাসা কখনো ফুরায় না।"
+    assert report.fixed == {1: (21, 5), 7: (21, 5)} and report.still_too_long == []
+    assert [ts.start_time for ts in fixed] == [ts.start_time for ts in scenes]

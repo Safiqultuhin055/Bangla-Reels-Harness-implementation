@@ -363,7 +363,7 @@ export interface DashboardSummary {
 }
 
 // ---------------------------------------------------------------- settings
-export type TTSEngineName = 'mms' | 'espeak' | 'piper'
+export type TTSEngineName = 'mms' | 'espeak' | 'piper' | 'gemini'
 
 export type LLMProvider = 'ollama' | 'gemini'
 

@@ -232,6 +232,13 @@ export default function SettingsPage() {
                 check the license or switch engines before publishing commercially.
               </Banner>
             )}
+            {form.tts_engine === 'gemini' && (
+              <Banner kind="info">
+                Gemini voice is natural and emotional, but it runs in Google's cloud (narration text is sent to Google). A free key allows
+                only about <strong>10 voice requests per day</strong> (one Reel needs 7). Enable billing on the key for regular use. If the
+                quota runs out, finished scenes are kept and Retry continues later.
+              </Banner>
+            )}
             {engine && !engine.available && (
               <Banner kind="error">Selected engine is unavailable: {engine.detail}. Media generation will fail (no voice is substituted automatically).</Banner>
             )}
@@ -241,13 +248,14 @@ export default function SettingsPage() {
                   <option value="mms">MMS (facebook/mms-tts-ben)</option>
                   <option value="espeak">espeak-ng (bn)</option>
                   <option value="piper">Piper (custom Bangla voice)</option>
+                  <option value="gemini">Gemini (cloud, natural Bangla)</option>
                 </select>
               </Field>
               <Field label={`Speaking speed: ${form.tts_speed.toFixed(2)}×`}>
                 <input type="range" min={0.7} max={1.3} step={0.05} disabled={ro} value={form.tts_speed} onChange={(e) => set('tts_speed', Number(e.target.value))} className="w-full accent-brand-600" />
               </Field>
             </div>
-            <Field label="Voice override" hint="espeak voice name or Piper .onnx path; leave empty for the engine default">
+            <Field label="Voice override" hint="Gemini voice name (e.g. Kore, Puck, Charon), espeak voice name or Piper .onnx path; leave empty for the engine default">
               <input className="input" disabled={ro} value={form.tts_voice} onChange={(e) => set('tts_voice', e.target.value)} />
             </Field>
             <Field label="Preview text (Bangla)">

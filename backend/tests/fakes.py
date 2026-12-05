@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from app.schemas.ai_outputs import QAReviewOutput, StoryboardOutput, StoryOutput
+from app.schemas.ai_outputs import NarrationFixOutput, QAReviewOutput, StoryboardOutput, StoryOutput
 from app.services import ffmpeg
 from app.services.bangla import word_count
 from app.services.llm.ollama_client import LLMError, LLMResult, StructuredResult
@@ -54,7 +54,19 @@ _VISUALS = [
 _CAMERA = ["slow zoom in", "pan right", "static close-up", "pan left", "slow zoom in", "slow zoom out", "tilt up"]
 
 
-def storyboard() -> dict:
+LONG_NARRATION = " ".join(["মা তার ছেলের জন্য প্রতিদিন অপেক্ষা করছিল"] * 3)  # 21 words: far too long for 5 s
+SHORT_FIX = "মা আজও ছেলের পথ চেয়ে থাকেন।"
+
+
+def storyboard(long_scenes: tuple[int, ...] = ()) -> dict:
+    board = _storyboard()
+    for scene in board["scenes"]:
+        if scene["scene_number"] in long_scenes:
+            scene["narration"] = LONG_NARRATION
+    return board
+
+
+def _storyboard() -> dict:
     return {"scenes": [
         {
             "scene_number": i + 1,
@@ -88,8 +100,11 @@ BAD_QA = {
 class FakeLLM:
     """Returns canned, validator-passing outputs and records every call."""
 
-    def __init__(self, *, qa_fail_times: int = 0, fail_story_with: LLMError | None = None):
+    def __init__(self, *, qa_fail_times: int = 0, fail_story_with: LLMError | None = None,
+                 long_scenes: tuple[int, ...] = (), fix_narration: bool = True):
         self.calls: list[tuple[str, list[dict]]] = []
+        self.long_scenes = long_scenes
+        self.fix_narration = fix_narration
         self.qa_fail_times = qa_fail_times
         self.fail_story_with = fail_story_with
         self.model = "fake-model"
@@ -101,7 +116,10 @@ class FakeLLM:
                 raise self.fail_story_with
             payload = STORY
         elif schema is StoryboardOutput:
-            payload = storyboard()
+            payload = storyboard(self.long_scenes)
+        elif schema is NarrationFixOutput:  # returns a fix for every scene; the agent applies only its targets
+            line = SHORT_FIX if self.fix_narration else LONG_NARRATION
+            payload = {"scenes": [{"scene_number": n, "narration": line} for n in range(1, 8)]}
         elif schema is QAReviewOutput:
             qa_calls = sum(1 for name, _ in self.calls if name == "QAReviewOutput")
             payload = BAD_QA if qa_calls <= self.qa_fail_times else GOOD_QA

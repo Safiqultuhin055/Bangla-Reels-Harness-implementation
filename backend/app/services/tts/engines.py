@@ -8,20 +8,26 @@ Engines
            LICENSE: CC-BY-NC 4.0 (non-commercial). Check before monetising content.
 - espeak : espeak-ng with the "bn" voice. Fully offline, GPL, intelligible but robotic.
 - piper  : Piper TTS with a user-supplied Bangla .onnx voice (no official Bangla voice ships today).
+- gemini : Google Gemini TTS (cloud, needs GEMINI_API_KEY). Natural, expressive Bangla
+           (reads emotion from the text). Narration text is sent to Google. Usage follows the Gemini API terms.
 """
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import logging
 import shutil
 import subprocess
 import tempfile
 import threading
+import time
 import wave
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
+
+import httpx
 
 from app.core.config import get_settings
 from app.services import ffmpeg
@@ -233,7 +239,162 @@ class PiperEngine:
         return SynthesisResult(out_path, info.duration, info.audio_sample_rate or 22050, Path(self.model_path).name)
 
 
-ENGINES = {"mms": MMSEngine, "espeak": EspeakEngine, "piper": PiperEngine}
+# --------------------------------------------------------------------------- Gemini (cloud)
+class GeminiTTSEngine:
+    """Google Gemini text-to-speech via the native ``generateContent`` API (responseModalities=AUDIO)."""
+
+    # Only the narration is sent. Style instructions ("Say warmly: ...") were tested and are sometimes spoken
+    # aloud (2026-12 probe: up to 14 s of English for a 6-word line); the model already reads emotionally from
+    # the text itself. systemInstruction is rejected by the TTS models.
+    name = "gemini"
+    LICENSE = "Gemini API terms (cloud service)"
+    QUALITY = "high (natural, expressive)"
+    MAX_ATTEMPTS = 4
+    MAX_RETRY_WAIT = 60.0  # longer server-requested waits mean a daily quota: fail fast instead
+
+    def __init__(self, voice: str | None = None, model: str | None = None, client: httpx.Client | None = None):
+        s = get_settings()
+        self.voice = voice or s.gemini_tts_voice or "Kore"
+        self.model = model or s.gemini_tts_model
+        self._key = s.gemini_api_key.get_secret_value().strip()
+        self._url = f"{s.gemini_native_base_url}/models/{self.model}:generateContent"
+        self._timeout = s.gemini_timeout_seconds
+        self._client = client
+
+    def status(self) -> EngineStatus:  # config check only - never calls the network
+        if not self._key:
+            return EngineStatus(self.name, False, "Set GEMINI_API_KEY in backend/.env", self.QUALITY, self.LICENSE)
+        if not self.model:
+            return EngineStatus(self.name, False, "Set GEMINI_TTS_MODEL in backend/.env", self.QUALITY, self.LICENSE)
+        return EngineStatus(self.name, True, f"{self.model} voice={self.voice} (cloud; narration is sent to Google)",
+                            self.QUALITY, self.LICENSE)
+
+    def synthesize(self, text: str, out_path: Path, speed: float = 1.0) -> SynthesisResult:
+        text = _check_text(text)
+        if not self._key:
+            raise TTSUnavailableError("Gemini TTS needs GEMINI_API_KEY in backend/.env")
+        result = self._synthesize_once(text, out_path, speed)
+        if not self._plausible(text, result.duration, speed):
+            out_path.unlink(missing_ok=True)
+            raise TTSError(f"Gemini voice is {result.duration:.1f}s for {len(text.split())} words - far too long; "
+                           "the model spoke extra text. Click Retry, or choose another voice engine.")
+        return result
+
+    @staticmethod
+    def _plausible(text: str, duration: float, speed: float) -> bool:
+        """Normal Bangla narration is ~0.4 s/word; >3x that means the model spoke something else as well."""
+        return duration <= (2.0 + 1.2 * len(text.split())) / max(speed, 0.5)
+
+    def _synthesize_once(self, text: str, out_path: Path, speed: float) -> SynthesisResult:
+        body = {
+            "contents": [{"parts": [{"text": text}]}],
+            "generationConfig": {
+                "responseModalities": ["AUDIO"],
+                "speechConfig": {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": self.voice}}},
+            },
+        }
+        data = self._post(body)
+        try:
+            parts = data["candidates"][0]["content"]["parts"]
+            inline = next(p["inlineData"] for p in parts if "inlineData" in p)
+            audio = base64.b64decode(inline["data"])
+        except (KeyError, IndexError, StopIteration, ValueError, TypeError) as exc:
+            reason = (data.get("candidates") or [{}])[0].get("finishReason", "unknown")
+            raise TTSError(f"Gemini returned no audio (finish reason: {reason})") from exc
+
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        raw_path = out_path if abs(speed - 1.0) < 0.01 else out_path.with_suffix(".raw.wav")
+        if audio[:4] == b"RIFF":  # already a WAV file
+            raw_path.write_bytes(audio)
+        else:  # raw 16-bit PCM, e.g. "audio/L16;codec=pcm;rate=24000"
+            mime = inline.get("mimeType", "")
+            rate = int(mime.split("rate=")[1].split(";")[0]) if "rate=" in mime else 24000
+            with wave.open(str(raw_path), "wb") as wf:
+                wf.setnchannels(1)
+                wf.setsampwidth(2)
+                wf.setframerate(rate)
+                wf.writeframes(audio)
+        if raw_path != out_path:  # Gemini has no speed parameter: apply the configured speed with atempo
+            try:
+                ffmpeg.run_ffmpeg(["-i", str(raw_path), "-filter:a", f"atempo={speed:.3f}", str(out_path)])
+            finally:
+                raw_path.unlink(missing_ok=True)
+        info = ffmpeg.media_info(out_path)
+        return SynthesisResult(out_path, info.duration, info.audio_sample_rate or 24000,
+                               f"gemini:{self.model}:{self.voice}")
+
+    def _post(self, body: dict) -> dict:
+        headers = {"x-goog-api-key": self._key}  # key in a header: never in the URL, so never in access logs
+        for attempt in range(1, self.MAX_ATTEMPTS + 1):
+            try:
+                if self._client is not None:
+                    resp = self._client.post(self._url, headers=headers, json=body, timeout=self._timeout)
+                else:
+                    resp = httpx.post(self._url, headers=headers, json=body, timeout=self._timeout)
+            except httpx.TimeoutException as exc:
+                if attempt == self.MAX_ATTEMPTS:
+                    raise TTSError("Gemini TTS request timed out") from exc
+                continue
+            except httpx.HTTPError as exc:
+                raise TTSError(f"Could not reach Gemini TTS ({type(exc).__name__}); check the network") from exc
+            if resp.status_code == 200:
+                return resp.json()
+            requested = _retry_delay_seconds(resp)
+            if (resp.status_code in (429, 500, 502, 503, 504) and attempt < self.MAX_ATTEMPTS
+                    and (requested is None or requested <= self.MAX_RETRY_WAIT)):
+                delay = requested or 2.0 * 2 ** attempt
+                logger.info("Gemini TTS HTTP %s, retrying in %.0fs (attempt %d)", resp.status_code, delay, attempt)
+                time.sleep(delay)
+                continue
+            raise TTSError(_gemini_error_message(resp, self.model, requested))
+        raise TTSError("Gemini TTS failed")  # pragma: no cover - the loop always returns or raises
+
+
+def _retry_delay_seconds(resp: httpx.Response) -> float | None:
+    """Read google.rpc.RetryInfo ("retryDelay": "17s") from an error body, if present."""
+    try:
+        for detail in resp.json().get("error", {}).get("details", []):
+            delay = str(detail.get("retryDelay", ""))
+            if delay.endswith("s"):
+                return float(delay[:-1])
+    except (ValueError, AttributeError):
+        return None
+    return None
+
+
+def _quota_limit(resp: httpx.Response) -> str | None:
+    """quotaValue of a google.rpc.QuotaFailure (e.g. "10" requests per day on the free tier)."""
+    try:
+        for detail in resp.json().get("error", {}).get("details", []):
+            for violation in detail.get("violations", []) or []:
+                if violation.get("quotaValue"):
+                    return str(violation["quotaValue"])
+    except (ValueError, AttributeError):
+        return None
+    return None
+
+
+def _gemini_error_message(resp: httpx.Response, model: str, retry_after: float | None = None) -> str:
+    try:
+        message = str(resp.json().get("error", {}).get("message", ""))
+    except ValueError:
+        message = ""
+    if resp.status_code in (401, 403) or (resp.status_code == 400 and "api key" in message.lower()):
+        return "Gemini rejected the API key (check GEMINI_API_KEY)"
+    if resp.status_code == 404:
+        return f"Gemini TTS model '{model}' was not found (check GEMINI_TTS_MODEL)"
+    if resp.status_code == 429:
+        limit = _quota_limit(resp)
+        if retry_after and retry_after > 60:
+            hours = max(1, round(retry_after / 3600))
+            cap = f" ({limit} requests per day)" if limit else ""
+            return (f"Gemini TTS daily quota used up{cap}; it resets in about {hours} h. Voices already made are kept: "
+                    "click Retry later, enable billing on the Gemini key, or switch Settings > Voice to MMS.")
+        return "Gemini TTS rate limit reached; try again in a minute"
+    return f"Gemini TTS returned HTTP {resp.status_code}: {message[:200]}"
+
+
+ENGINES = {"mms": MMSEngine, "espeak": EspeakEngine, "piper": PiperEngine, "gemini": GeminiTTSEngine}
 
 
 def get_engine(name: str, voice: str = "") -> TTSEngine:
@@ -243,6 +404,8 @@ def get_engine(name: str, voice: str = "") -> TTSEngine:
         return EspeakEngine(voice or None)
     if name == "piper":
         return PiperEngine(voice or None)
+    if name == "gemini":
+        return GeminiTTSEngine(voice or None)
     raise TTSUnavailableError(f"Unknown TTS engine '{name}'")
 
 

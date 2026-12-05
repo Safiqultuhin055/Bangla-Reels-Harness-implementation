@@ -97,6 +97,22 @@ class StoryboardOutput(_Lenient):
         return self
 
 
+class NarrationFix(_Lenient):
+    scene_number: int = Field(ge=1, le=SCENE_COUNT)
+    narration: str
+
+    @field_validator("narration")
+    @classmethod
+    def _narration(cls, v: str) -> str:
+        return _require_bangla(v, "narration", threshold=0.8)
+
+
+class NarrationFixOutput(_Lenient):
+    """Narration fitter reply: shortened lines for the requested scenes (word limits are checked in code)."""
+
+    scenes: list[NarrationFix] = Field(min_length=1)
+
+
 class QAIssue(_Lenient):
     severity: Literal["critical", "major", "minor"]
     category: str = Field(max_length=60)

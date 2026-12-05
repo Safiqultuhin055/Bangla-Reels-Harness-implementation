@@ -54,6 +54,9 @@ class Settings(BaseSettings):
     gemini_max_retries: int = 3
     # Gemini thinking level ("none" | "low" | "medium" | "high"); dropped automatically if a model rejects it.
     gemini_reasoning_effort: str = "low"
+    # Gemini text-to-speech (cloud Bangla voice); used when TTS_ENGINE=gemini.
+    gemini_tts_model: str = "gemini-3.8-flash-tts"
+    gemini_tts_voice: str = "Kore"
 
     jwt_secret: SecretStr = SecretStr(PLACEHOLDER_MARKER)
     jwt_expire_minutes: int = 720
@@ -117,6 +120,11 @@ class Settings(BaseSettings):
     def gemini_configured(self) -> bool:
         return bool(self.gemini_api_key.get_secret_value().strip())
 
+    @property
+    def gemini_native_base_url(self) -> str:
+        """Native Gemini REST base (.../v1beta), derived from the OpenAI-compatible URL."""
+        return self.gemini_base_url.rstrip("/").removesuffix("/openai")
+
     def llm_configured(self, provider: str | None = None) -> bool:
         return self.gemini_configured if (provider or self.llm_provider) == "gemini" else self.ollama_configured
 
@@ -153,6 +161,7 @@ PUBLIC_ENV_FIELDS: tuple[str, ...] = (
     "ollama_max_retries",
     "max_upload_mb",
     "tts_mms_model",
+    "gemini_tts_model",
     "tts_espeak_voice",
     "comfyui_url",
 )
