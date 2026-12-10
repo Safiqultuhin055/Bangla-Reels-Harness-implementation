@@ -12,8 +12,8 @@
                                        SQLAlchemy 2 (psycopg 3)   │   LangGraph   │  subprocess  │ HTTPS
                                                                   ▼   PostgresSaver▼              ▼
                                             ┌───────────────────────────┐  ┌──────────────┐  ┌──────────────┐
-                                            │ PostgreSQL 16+            │  │ FFmpeg/ffprobe│  │ Ollama Cloud │
-                                            │  public: app tables       │  │ local TTS     │  │ (LLM only)   │
+                                            │ PostgreSQL 16+            │  │ FFmpeg/ffprobe│  │ LLM provider │
+                                            │  public: app tables       │  │ local TTS     │  │ Gemini/Ollama│
                                             │  langgraph: checkpoints   │  │ ComfyUI (opt) │  └──────────────┘
                                             └───────────────────────────┘  └──────────────┘
                                                          media/ (filesystem): images, audio, subtitles, renders, music, temp
@@ -27,9 +27,9 @@
 | `database/` | declarative base (UUID PK, timestamps, naming convention), engine/session (pooling, `session_scope`) |
 | `models/` | 12 ORM tables (see DATABASE_DESIGN.md) |
 | `schemas/` | `ai_outputs.py` (LLM output contracts), `api.py` (REST request/response models) |
-| `agents/` | Story Generator, Scene Director, Story QA, Final Video QA + prompts (pure: input → validated output) |
+| `agents/` | Story Generator, Scene Director, Narration Fitter, Story QA, Final Video QA + prompts (pure: input → validated output) |
 | `workflows/` | LangGraph graph, PostgresSaver setup, runner (start/resume/retry/recovery, job slots) |
-| `services/` | Ollama client, pipeline steps, TTS engines, image providers, renderer, subtitles, uploads, storage, runtime settings |
+| `services/` | LLM client (Gemini / Ollama), pipeline steps, TTS engines, image providers, renderer, subtitles, uploads, storage, runtime settings |
 | `api/` | auth/role dependencies, route modules |
 | `cli.py` | create-user, seed-dev-data, tts-eval, ollama-test |
 
@@ -55,7 +55,7 @@
 
 - JWT (HS256) bearer auth. Roles are `admin`, `editor` and `viewer`. Projects are scoped to their owner: other users get 404, admins see everything.
 - Media files are served only via URLs that carry a token. Each token is signed, valid for one resource (`render:<id>`), and expires after 30 minutes by default.
-- Secrets live only in `backend/.env`. The settings API exposes `ollama_api_key_configured: bool` and never the key. Responses never contain filesystem paths, only relative media URLs.
+- Secrets live only in `backend/.env`. The settings API reports only whether each provider key is configured (a boolean) and never the key itself. Responses never contain filesystem paths, only relative media URLs.
 - Uploads are checked by size, content-sniffed with Pillow/ffprobe, guarded against decompression bombs, and saved under server-generated file names inside `MEDIA_ROOT`. Path-traversal checks are applied on every file resolve.
 - All SQL goes through SQLAlchemy with bound parameters. FFmpeg and TTS are run with argument lists, never a shell.
 - Login rate limit is 10/min per IP. AI actions are limited to 60/hour per user. Failed logins are audited and return generic messages, and a dummy bcrypt check keeps response timing the same for unknown users.
