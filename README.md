@@ -59,6 +59,7 @@ $env:RUN_LIVE_OLLAMA="1"; .\.venv\Scripts\python.exe -m pytest tests/integration
 
 | Document | Contents |
 |---|---|
+| [docs/TECHNICAL_INFOGRAPHIC.html](docs/TECHNICAL_INFOGRAPHIC.html) | One-page visual overview: pipeline, LangGraph map, scene timing, agents, engines, usage steps, API (open in a browser) |
 | [PROJECT_STATUS.md](PROJECT_STATUS.md) | What is implemented, mocked, pending; test results |
 | [docs/SYSTEM_ARCHITECTURE.md](docs/SYSTEM_ARCHITECTURE.md) | Components, data flow, design decisions |
 | [docs/AGENT_WORKFLOW.md](docs/AGENT_WORKFLOW.md) | The six agents, LangGraph graph, approval & recovery |

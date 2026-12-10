@@ -1,0 +1,608 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bangla Reels Harness</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&family=Hind+Siliguri:wght@400;600&display=swap">
+<style>
+/* Layout: one reading column of "reels" — each section is a slate; the 60-second timeline and the LangGraph map are the two big visuals.
+   Palette borrows the Bangladesh flag: green = the automatic pipeline, red = the human pause / failure. */
+:root {
+  --bg: #f4f6f8;
+  --surface: #ffffff;
+  --surface-2: #eaeef2;
+  --fg: #12202e;
+  --muted: #546474;
+  --line: #d3dbe3;
+  --accent: #0a7556;
+  --accent-soft: #dcefe8;
+  --signal: #c8352e;
+  --signal-soft: #fbe6e4;
+  --amber: #a86400;
+  --amber-soft: #fbefd9;
+  --code-bg: #0f1b26;
+  --code-fg: #d7e3ee;
+  --font-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --font-body: "Inter", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", Consolas, "Courier New", monospace;
+  --font-bn: "Hind Siliguri", "Nirmala UI", "Vrinda", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0d151d; --surface: #142029; --surface-2: #1b2a35; --fg: #e3ebf2; --muted: #95a6b6; --line: #2a3a47;
+    --accent: #3ccf9c; --accent-soft: #123a2f; --signal: #ff7a70; --signal-soft: #3d1c1a;
+    --amber: #f0b45a; --amber-soft: #3a2b12; --code-bg: #08111a; --code-fg: #d7e3ee;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0d151d; --surface: #142029; --surface-2: #1b2a35; --fg: #e3ebf2; --muted: #95a6b6; --line: #2a3a47;
+  --accent: #3ccf9c; --accent-soft: #123a2f; --signal: #ff7a70; --signal-soft: #3d1c1a;
+  --amber: #f0b45a; --amber-soft: #3a2b12; --code-bg: #08111a; --code-fg: #d7e3ee;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--fg);
+  font-family: var(--font-body); font-size: 15px; line-height: 1.6;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 0 64px;
+}
+.wrap { max-width: 1080px; margin: 0 auto; display: flex; flex-direction: column; gap: 56px; }
+h1, h2, h3 { font-family: var(--font-display); text-wrap: balance; margin: 0; line-height: 1.2; }
+h2 { font-size: 1.6rem; }
+h3 { font-size: 1.05rem; }
+p { margin: 0; max-width: 68ch; }
+code, .mono { font-family: var(--font-mono); font-size: 0.86em; }
+.bn { font-family: var(--font-bn); }
+.eyebrow { font-family: var(--font-mono); font-size: 0.72rem; letter-spacing: 0.12em; text-transform: uppercase; color: var(--accent); font-weight: 600; }
+.section { display: flex; flex-direction: column; gap: 20px; }
+.section-head { display: flex; flex-direction: column; gap: 6px; }
+.section-head p { color: var(--muted); }
+a { color: var(--accent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* ---------- hero */
+.hero { padding-block: 48px 8px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 40px; align-items: center; }
+.hero h1 { font-size: clamp(2rem, 5vw, 3.2rem); letter-spacing: -0.02em; }
+.hero .tag { font-family: var(--font-bn); font-size: 1.25rem; color: var(--muted); margin-top: 6px; }
+.hero .lede { margin-top: 18px; font-size: 1.05rem; }
+.specs { margin-top: 22px; display: flex; flex-wrap: wrap; gap: 8px; }
+.spec { font-family: var(--font-mono); font-size: 0.78rem; padding: 4px 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); }
+.phone { width: 150px; aspect-ratio: 9 / 16; max-width: 100%; border: 2px solid var(--fg); border-radius: 18px; padding: 10px 8px; display: flex; flex-direction: column; justify-content: space-between; background: var(--surface); position: relative; }
+.phone .rec { font-family: var(--font-mono); font-size: 0.62rem; color: var(--signal); display: flex; align-items: center; gap: 5px; }
+.phone .rec::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--signal); }
+.phone .frame { flex: 1; margin: 8px 0; border-radius: 8px; background: linear-gradient(160deg, var(--accent-soft), var(--surface-2)); display: flex; align-items: flex-end; justify-content: center; padding: 8px; }
+.phone .sub { font-family: var(--font-bn); font-size: 0.72rem; text-align: center; background: rgba(0,0,0,.62); color: #fff; padding: 3px 6px; border-radius: 4px; line-height: 1.35; }
+.phone .tc { font-family: var(--font-mono); font-size: 0.62rem; color: var(--muted); display: flex; justify-content: space-between; }
+
+/* ---------- pipeline strip */
+.strip { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; }
+.stage { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 12px 10px; display: flex; flex-direction: column; gap: 4px; min-width: 0; position: relative; }
+.stage .k { font-family: var(--font-mono); font-size: 0.68rem; color: var(--muted); }
+.stage b { font-family: var(--font-display); font-size: 0.95rem; line-height: 1.25; }
+.stage span { font-size: 0.78rem; color: var(--muted); line-height: 1.4; }
+.stage.ai { border-top: 3px solid var(--accent); }
+.stage.human { border-top: 3px solid var(--signal); background: var(--signal-soft); }
+.stage.code { border-top: 3px solid var(--muted); }
+.legend { display: flex; flex-wrap: wrap; gap: 16px; font-size: 0.8rem; color: var(--muted); }
+.legend i { display: inline-block; width: 18px; height: 3px; vertical-align: middle; margin-right: 6px; }
+
+/* ---------- timeline */
+.timeline { display: grid; grid-template-columns: 1fr 2fr 2fr 2fr 2fr 2fr 1fr; gap: 3px; }
+.slot { background: var(--surface); border: 1px solid var(--line); padding: 10px 8px; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.slot:first-child { border-radius: 8px 0 0 8px; background: var(--accent-soft); }
+.slot:last-child { border-radius: 0 8px 8px 0; background: var(--accent-soft); }
+.slot .n { font-family: var(--font-display); font-weight: 700; }
+.slot .t { font-family: var(--font-mono); font-size: 0.72rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.slot .w { font-size: 0.75rem; }
+.ruler { display: grid; grid-template-columns: 1fr 2fr 2fr 2fr 2fr 2fr 1fr; font-family: var(--font-mono); font-size: 0.68rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ruler span { border-left: 1px solid var(--line); padding-left: 4px; }
+.ruler span:last-child { display: flex; justify-content: space-between; }
+
+/* ---------- generic cards / grids */
+.grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 18px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.card p, .card li { font-size: 0.9rem; }
+.card ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+.pill { display: inline-block; font-family: var(--font-mono); font-size: 0.7rem; padding: 2px 8px; border-radius: 999px; background: var(--surface-2); color: var(--muted); white-space: nowrap; }
+.pill.on { background: var(--accent-soft); color: var(--accent); }
+.pill.warn { background: var(--amber-soft); color: var(--amber); }
+.pill.stop { background: var(--signal-soft); color: var(--signal); }
+
+/* ---------- verdict (LangChain answer) */
+.verdict { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.verdict .card .big { font-family: var(--font-display); font-size: 1.35rem; font-weight: 700; }
+.yes .big { color: var(--accent); }
+.no .big { color: var(--signal); }
+.dep .big { color: var(--amber); }
+
+/* ---------- graph */
+.scroll { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+svg.graph { display: block; min-width: 860px; width: 100%; height: auto; }
+.g-node rect { fill: var(--surface-2); stroke: var(--line); stroke-width: 1.5; }
+.g-node.ai rect { fill: var(--accent-soft); stroke: var(--accent); }
+.g-node.human rect { fill: var(--signal-soft); stroke: var(--signal); stroke-width: 2; }
+.g-node.term rect { fill: var(--fg); stroke: var(--fg); }
+.g-node.term text { fill: var(--bg); }
+.g-name { font-family: var(--font-mono); font-size: 13px; font-weight: 600; fill: var(--fg); }
+.g-sub { font-family: var(--font-body); font-size: 11px; fill: var(--muted); }
+.g-node.human .g-sub { fill: var(--signal); }
+.edge { fill: none; stroke: var(--muted); stroke-width: 1.6; }
+.edge.human { stroke: var(--signal); }
+.edge.ok { stroke: var(--accent); }
+.arrow { fill: var(--muted); }
+.arrow.human { fill: var(--signal); }
+.arrow.ok { fill: var(--accent); }
+.e-label { font-family: var(--font-mono); font-size: 11px; fill: var(--muted); }
+.e-label.human { fill: var(--signal); }
+.e-label.ok { fill: var(--accent); }
+.diamond { fill: var(--surface); stroke: var(--muted); stroke-width: 1.5; }
+.junction { fill: var(--signal); }
+
+/* ---------- tables */
+.table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-family: var(--font-mono); font-size: 0.7rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); font-weight: 600; background: var(--surface-2); }
+tr:last-child td { border-bottom: 0; }
+td code { white-space: nowrap; }
+
+/* ---------- status machine */
+.states { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.st { font-family: var(--font-mono); font-size: 0.76rem; padding: 5px 10px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); }
+.st.wait { border-color: var(--signal); color: var(--signal); background: var(--signal-soft); }
+.st.done { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+.st.bad { border-style: dashed; color: var(--signal); }
+.to { color: var(--muted); font-size: 0.8rem; }
+
+/* ---------- how-to steps */
+.steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; counter-reset: step; }
+.steps li { counter-increment: step; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px 14px 56px; position: relative; min-width: 0; font-size: 0.9rem; }
+.steps li::before { content: counter(step); position: absolute; left: 14px; top: 13px; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-family: var(--font-display); font-weight: 700; font-size: 0.9rem; background: var(--fg); color: var(--bg); }
+.steps li.human::before { background: var(--signal); color: #fff; }
+.steps b { display: block; font-family: var(--font-display); font-size: 0.98rem; margin-bottom: 2px; }
+.steps li span { color: var(--muted); }
+
+/* ---------- code */
+.codebox { position: relative; background: var(--code-bg); color: var(--code-fg); border-radius: 10px; overflow-x: auto; }
+.codebox pre { margin: 0; padding: 18px 20px; font-family: var(--font-mono); font-size: 0.82rem; line-height: 1.7; }
+.codebox .c { color: #7f95a8; }
+.copy { position: absolute; top: 10px; right: 10px; font-family: var(--font-mono); font-size: 0.72rem; padding: 4px 10px; border-radius: 6px; border: 1px solid #34495b; background: #16283a; color: var(--code-fg); cursor: pointer; }
+.copy:hover { background: #1e3449; }
+
+.note { border-left: 3px solid var(--amber); background: var(--amber-soft); padding: 12px 16px; border-radius: 0 8px 8px 0; font-size: 0.88rem; }
+footer { color: var(--muted); font-size: 0.8rem; border-top: 1px solid var(--line); padding-top: 18px; }
+
+@media (max-width: 900px) {
+  .strip { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .grid-3, .verdict { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 640px) {
+  .hero { grid-template-columns: minmax(0, 1fr); }
+  .phone { display: none; }
+  .strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .grid-2, .steps { grid-template-columns: minmax(0, 1fr); }
+  .timeline, .ruler { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+  .slot .w { display: none; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+html, body { margin: 0; }
+[hidden] { display: none !important; }
+img { max-width: 100%; }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+
+  <!-- ===================================================== HERO -->
+  <header class="hero">
+    <div>
+      <div class="eyebrow">Technical guide · v1 · Dec 2026</div>
+      <h1>Bangla Reels Harness</h1>
+      <div class="tag">আবেগঘন বাংলা Facebook Reel, ব্রিফ থেকে MP4</div>
+      <p class="lede">Write a short brief. AI agents write the story and 7 scenes and check them. A person approves. Then the machine makes voice, images, subtitles and a finished video, and checks that too.</p>
+      <div class="specs">
+        <span class="spec">60 s (30–90)</span>
+        <span class="spec">7 scenes</span>
+        <span class="spec">1080 × 1920 · 9:16</span>
+        <span class="spec">H.264 + AAC</span>
+        <span class="spec">30 fps</span>
+        <span class="spec">burned Bangla subtitles</span>
+      </div>
+    </div>
+    <div class="phone" aria-hidden="true">
+      <div class="rec">REC · S1 HOOK</div>
+      <div class="frame"><div class="sub bn">মা আজও ছেলের পথ চেয়ে থাকেন।</div></div>
+      <div class="tc"><span>00:00</span><span>01:00</span></div>
+    </div>
+  </header>
+
+  <!-- ===================================================== PIPELINE -->
+  <section class="section" aria-labelledby="pipe">
+    <div class="section-head">
+      <div class="eyebrow">The pipeline</div>
+      <h2 id="pipe">Eight stages, one human gate</h2>
+      <p>Nothing that costs time or money (voice, images, rendering) starts until a person presses Approve.</p>
+    </div>
+    <div class="strip">
+      <div class="stage code"><span class="k">input</span><b>Brief</b><span>topic, mood, audience, length</span></div>
+      <div class="stage ai"><span class="k">agent 1</span><b>Story</b><span>title, hook, full story, ending, moral</span></div>
+      <div class="stage ai"><span class="k">agent 2</span><b>Scene Director</b><span>exactly 7 scenes + narration fitter</span></div>
+      <div class="stage ai"><span class="k">agent 3</span><b>Story QA</b><span>rule checks + LLM scores</span></div>
+      <div class="stage human"><span class="k">agent 4</span><b>Human approval</b><span>approve · reject · revise</span></div>
+      <div class="stage code"><span class="k">agent 5</span><b>Media</b><span>images + Bangla TTS per scene</span></div>
+      <div class="stage code"><span class="k">ffmpeg</span><b>Render</b><span>Ken Burns, xfade, subtitles, music</span></div>
+      <div class="stage code"><span class="k">agent 6</span><b>Video QA</b><span>ffprobe, duration, audio, decode</span></div>
+    </div>
+    <div class="legend">
+      <span><i style="background:var(--accent)"></i>uses the text AI (Gemini / Ollama)</span>
+      <span><i style="background:var(--signal)"></i>waits for a person</span>
+      <span><i style="background:var(--muted)"></i>plain code, FFmpeg, TTS</span>
+    </div>
+  </section>
+
+  <!-- ===================================================== LANGCHAIN ANSWER -->
+  <section class="section" aria-labelledby="lc">
+    <div class="section-head">
+      <div class="eyebrow">Frameworks</div>
+      <h2 id="lc">Is LangChain used?</h2>
+      <p>LangGraph, from the LangChain team, runs the workflow. The LangChain library itself is not used: AI calls go through the <code>openai</code> SDK directly.</p>
+    </div>
+    <div class="verdict">
+      <div class="card yes">
+        <span class="pill on">used</span>
+        <div class="big">LangGraph</div>
+        <p><code>StateGraph</code> defines the nodes and routes. <code>interrupt()</code> pauses for approval, <code>Command(resume=…)</code> continues. <code>PostgresSaver</code> stores a checkpoint after every node.</p>
+        <p class="mono" style="color:var(--muted)">workflows/reel_graph.py · runner.py · checkpointer.py</p>
+      </div>
+      <div class="card no">
+        <span class="pill stop">not used</span>
+        <div class="big">LangChain</div>
+        <p>No <code>from langchain…</code> import anywhere. One small OpenAI-compatible client talks to Gemini and Ollama, with Pydantic validation and Bangla-script checks written in our own code.</p>
+        <p class="mono" style="color:var(--muted)">services/llm/ollama_client.py</p>
+      </div>
+      <div class="card dep">
+        <span class="pill warn">dependency only</span>
+        <div class="big">langchain-core</div>
+        <p>Installed only because LangGraph needs it. Our code never imports it.</p>
+        <p class="mono" style="color:var(--muted)">langgraph 1.2 · checkpoint-postgres 3.2</p>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================================================== GRAPH -->
+  <section class="section" aria-labelledby="graph">
+    <div class="section-head">
+      <div class="eyebrow">LangGraph map</div>
+      <h2 id="graph">How the graph routes a Reel</h2>
+      <p>The graph state is tiny: ids and flags. Story and scene text live in PostgreSQL, so edits made while the graph is paused are picked up when it resumes. A pending approval survives a server restart.</p>
+    </div>
+    <div class="scroll">
+      <svg class="graph" viewBox="0 0 1060 400" role="img" aria-label="LangGraph workflow: generate_story, direct_scenes, story_qa, then human_approval; failed QA loops through auto_revise; approved goes to media_production, render_video, video_qa, END">
+        <defs>
+          <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="arrow" d="M0,0 L10,5 L0,10 z"/></marker>
+          <marker id="ah-h" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="arrow human" d="M0,0 L10,5 L0,10 z"/></marker>
+          <marker id="ah-ok" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="arrow ok" d="M0,0 L10,5 L0,10 z"/></marker>
+        </defs>
+
+        <!-- row A edges -->
+        <path class="edge" d="M84,60 L114,60" marker-end="url(#ah)"/>
+        <path class="edge" d="M276,60 L314,60" marker-end="url(#ah)"/>
+        <path class="edge" d="M476,60 L514,60" marker-end="url(#ah)"/>
+        <path class="edge ok" d="M656,60 L714,60" marker-end="url(#ah-ok)"/>
+        <text class="e-label ok" x="686" y="48" text-anchor="middle">passed</text>
+        <path class="edge human" d="M916,60 L974,60" marker-end="url(#ah-h)"/>
+        <text class="e-label human" x="945" y="48" text-anchor="middle">rejected</text>
+
+        <!-- QA fail loop -->
+        <path class="edge human" d="M586,82 L586,146" marker-end="url(#ah-h)"/>
+        <text class="e-label human" x="594" y="112">failed · revisions left</text>
+        <path class="edge" d="M396,148 L396,84" marker-end="url(#ah)"/>
+        <path class="edge" d="M586,192 L586,262 L444,262" marker-end="url(#ah)"/>
+        <!-- human revision joins the router -->
+        <path class="edge human" d="M776,82 L776,262 L586,262"/>
+        <circle class="junction" cx="586" cy="262" r="4"/>
+        <text class="e-label human" x="680" y="254" text-anchor="middle">revision_requested</text>
+        <!-- router outputs -->
+        <path class="edge" d="M396,240 L396,194" marker-end="url(#ah)"/>
+        <text class="e-label" x="404" y="222">scenes</text>
+        <path class="edge" d="M350,262 L196,262 L196,84" marker-end="url(#ah)"/>
+        <text class="e-label" x="270" y="254" text-anchor="middle">story</text>
+        <!-- approved path -->
+        <path class="edge ok" d="M856,82 L856,310 L196,310 L196,336" marker-end="url(#ah-ok)"/>
+        <text class="e-label ok" x="864" y="200">approved</text>
+        <!-- row C edges -->
+        <path class="edge" d="M296,360 L334,360" marker-end="url(#ah)"/>
+        <path class="edge" d="M496,360 L534,360" marker-end="url(#ah)"/>
+        <path class="edge" d="M676,360 L714,360" marker-end="url(#ah)"/>
+
+        <!-- row A nodes -->
+        <g class="g-node term"><rect x="20" y="44" width="64" height="32" rx="16"/><text class="g-name" x="52" y="64" text-anchor="middle">START</text></g>
+        <g class="g-node ai"><rect x="116" y="38" width="160" height="44" rx="8"/><text class="g-name" x="196" y="57" text-anchor="middle">generate_story</text><text class="g-sub" x="196" y="73" text-anchor="middle">Story agent</text></g>
+        <g class="g-node ai"><rect x="316" y="38" width="160" height="44" rx="8"/><text class="g-name" x="396" y="57" text-anchor="middle">direct_scenes</text><text class="g-sub" x="396" y="73" text-anchor="middle">7 scenes + narration fitter</text></g>
+        <g class="g-node ai"><rect x="516" y="38" width="140" height="44" rx="8"/><text class="g-name" x="586" y="57" text-anchor="middle">story_qa</text><text class="g-sub" x="586" y="73" text-anchor="middle">rules + LLM review</text></g>
+        <g class="g-node human"><rect x="716" y="38" width="200" height="44" rx="8"/><text class="g-name" x="816" y="57" text-anchor="middle">human_approval</text><text class="g-sub" x="816" y="73" text-anchor="middle">interrupt() · waits for you</text></g>
+        <g class="g-node term"><rect x="976" y="44" width="64" height="32" rx="16"/><text class="g-name" x="1008" y="64" text-anchor="middle">END</text></g>
+
+        <!-- row B nodes -->
+        <g class="g-node"><rect x="316" y="148" width="160" height="44" rx="8"/><text class="g-name" x="396" y="167" text-anchor="middle">revise_scenes</text><text class="g-sub" x="396" y="183" text-anchor="middle">same story, new version</text></g>
+        <g class="g-node"><rect x="516" y="148" width="140" height="44" rx="8"/><text class="g-name" x="586" y="167" text-anchor="middle">auto_revise</text><text class="g-sub" x="586" y="183" text-anchor="middle">count += 1 (max 1)</text></g>
+        <polygon class="diamond" points="350,262 396,240 442,262 396,284"/>
+        <text class="g-name" x="396" y="266" text-anchor="middle" style="font-size:11px">target?</text>
+
+        <!-- row C nodes -->
+        <g class="g-node"><rect x="116" y="338" width="180" height="44" rx="8"/><text class="g-name" x="206" y="357" text-anchor="middle">media_production</text><text class="g-sub" x="206" y="373" text-anchor="middle">images · Bangla TTS</text></g>
+        <g class="g-node"><rect x="336" y="338" width="160" height="44" rx="8"/><text class="g-name" x="416" y="357" text-anchor="middle">render_video</text><text class="g-sub" x="416" y="373" text-anchor="middle">FFmpeg → MP4</text></g>
+        <g class="g-node"><rect x="536" y="338" width="140" height="44" rx="8"/><text class="g-name" x="606" y="357" text-anchor="middle">video_qa</text><text class="g-sub" x="606" y="373" text-anchor="middle">ffprobe checks</text></g>
+        <g class="g-node term"><rect x="716" y="344" width="64" height="32" rx="16"/><text class="g-name" x="748" y="364" text-anchor="middle">END</text></g>
+      </svg>
+    </div>
+    <div class="grid-2">
+      <div class="card">
+        <h3>Graph state (<code>ReelState</code>)</h3>
+        <p class="mono" style="font-size:0.8rem;line-height:1.8">project_id · actor_id · story_draft_id · qa_passed · auto_revisions · revision_feedback · revision_target · decision · render_id · qa_video_passed</p>
+      </div>
+      <div class="card">
+        <h3>Routing rules</h3>
+        <ul>
+          <li>QA passed, or no auto-revisions left → <code>human_approval</code></li>
+          <li>QA failed and revisions left → <code>auto_revise</code> → story or scenes</li>
+          <li>Human decision resumes with <code>Command(resume={decision, feedback, target})</code></li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================================================== TIMELINE -->
+  <section class="section" aria-labelledby="time">
+    <div class="section-head">
+      <div class="eyebrow">Scene timing</div>
+      <h2 id="time">The 60-second shape</h2>
+      <p>Code assigns the timing, not the AI. Scenes are weighted 1 : 2 : 2 : 2 : 2 : 2 : 1, so a 30 s or 90 s Reel keeps the same shape. Each scene gets a Bangla word budget. If a line is too long, the narration fitter shortens only that line.</p>
+    </div>
+    <div>
+      <div class="timeline">
+        <div class="slot"><span class="n">S1</span><span class="t">5 s · hook</span><span class="w">6–11 words</span></div>
+        <div class="slot"><span class="n">S2</span><span class="t">10 s</span><span class="w">13–23 words</span></div>
+        <div class="slot"><span class="n">S3</span><span class="t">10 s</span><span class="w">13–23 words</span></div>
+        <div class="slot"><span class="n">S4</span><span class="t">10 s</span><span class="w">13–23 words</span></div>
+        <div class="slot"><span class="n">S5</span><span class="t">10 s</span><span class="w">13–23 words</span></div>
+        <div class="slot"><span class="n">S6</span><span class="t">10 s</span><span class="w">13–23 words</span></div>
+        <div class="slot"><span class="n">S7</span><span class="t">5 s · ending</span><span class="w">6–11 words</span></div>
+      </div>
+      <div class="ruler" aria-hidden="true">
+        <span>00:00</span><span>00:05</span><span>00:15</span><span>00:25</span><span>00:35</span><span>00:45</span><span><b style="font-weight:400">00:55</b><b style="font-weight:400">01:00</b></span>
+      </div>
+    </div>
+    <p style="color:var(--muted);font-size:0.85rem">Word budget = (scene seconds − 0.6) × 1.4 at the low end, × 2.8 words/s × 0.9 at the high end. Story QA fails a scene that would be spoken faster than that.</p>
+  </section>
+
+  <!-- ===================================================== AGENTS -->
+  <section class="section" aria-labelledby="agents">
+    <div class="section-head">
+      <div class="eyebrow">Agents</div>
+      <h2 id="agents">Who does what</h2>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Agent</th><th>Code</th><th>Produces</th><th>Pass / fail rule</th></tr></thead>
+        <tbody>
+          <tr><td><b>1 · Story</b></td><td><code>agents/story_generator.py</code></td><td>Title, hook, full story, climax, ending, moral, English visual style</td><td>Bangla script ≥ 60–80 %, otherwise sent back with the validator's error (up to 3 tries)</td></tr>
+          <tr><td><b>2 · Scene Director</b></td><td><code>agents/scene_director.py</code></td><td>7 scenes: visual prompt, camera, lighting, mood, Bangla narration, on-screen text, transition</td><td>Exactly 7 scenes; timing from code</td></tr>
+          <tr><td><b>2b · Narration fitter</b></td><td><code>agents/narration_fitter.py</code></td><td>Shorter lines for scenes over budget only</td><td>Accepted only if 2 ≤ words ≤ limit; up to 2 rounds</td></tr>
+          <tr><td><b>3 · Story QA</b></td><td><code>agents/story_qa.py</code></td><td>Rule checks + 5 LLM scores (0–10), safety flag, issues</td><td>Safe, no critical issue, average ≥ 6, every score ≥ 4</td></tr>
+          <tr><td><b>4 · Human approval</b></td><td><code>reel_graph.human_approval</code></td><td>Decision stored in <code>approvals</code></td><td>Always required. No auto-approve.</td></tr>
+          <tr><td><b>5 · Media</b></td><td><code>pipeline.step_media_production</code></td><td>Image + WAV per scene (voice cached by text, engine, voice and speed)</td><td>Fails clearly if TTS is missing; never swaps the voice silently</td></tr>
+          <tr><td><b>6 · Video QA</b></td><td><code>agents/video_qa.py</code></td><td>Report on the final MP4</td><td>All critical checks pass → <code>completed</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ===================================================== PROVIDERS -->
+  <section class="section" aria-labelledby="prov">
+    <div class="section-head">
+      <div class="eyebrow">Settings → switchable engines</div>
+      <h2 id="prov">Pick the engines in Settings</h2>
+      <p>Each engine is a runtime setting stored in the database. Switching it needs no restart.</p>
+    </div>
+    <div class="grid-3">
+      <div class="card">
+        <h3>Story AI (text)</h3>
+        <ul>
+          <li><b>Gemini API key</b> <span class="pill on">active</span><br>Full chain in about 86 s</li>
+          <li><b>Ollama Cloud</b><br>OpenAI-compatible, API key</li>
+          <li><b>Local Ollama</b> <span class="pill">free, offline</span><br>About 30 min per story on this CPU</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Voice (Bangla TTS)</h3>
+        <ul>
+          <li><b>Meta MMS</b> <span class="pill on">default</span><br>Local CPU, CC-BY-NC (non-commercial)</li>
+          <li><b>Gemini TTS</b> <span class="pill warn">10 req/day free</span><br>Most natural; one Reel uses 7</li>
+          <li><b>espeak-ng · Piper</b><br>Local, robotic but unlimited</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Images</h3>
+        <ul>
+          <li><b>Placeholder cards</b> <span class="pill on">default</span><br>Clearly labelled, built in</li>
+          <li><b>Your uploads</b><br>Per scene, kept across re-renders</li>
+          <li><b>ComfyUI</b><br>Adapter ready. Gemini images need billing (free quota 0)</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================================================== RENDER + VIDEO QA -->
+  <section class="section" aria-labelledby="render">
+    <div class="section-head">
+      <div class="eyebrow">FFmpeg</div>
+      <h2 id="render">Render and video checks</h2>
+    </div>
+    <div class="grid-2">
+      <div class="card">
+        <h3>Render steps</h3>
+        <ul>
+          <li><b>Clips:</b> one H.264 clip per scene from its still, with a Ken Burns move (<code>zoompan</code>) that follows the scene's camera direction</li>
+          <li><b>Compose:</b> <code>xfade</code> transitions, Bangla subtitles burned in with libass + HarfBuzz (Nirmala UI, 62 px)</li>
+          <li><b>Audio:</b> narration timeline; optional music lowered under the voice with side-chain ducking</li>
+          <li><b>Presets:</b> <code>preview</code> 540×960 @24 fps, CRF 28 · <code>final</code> 1080×1920 @30 fps, CRF 20</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3>Video QA (on the MP4)</h3>
+        <ul>
+          <li>File exists, ffprobe can read it, full decode without errors</li>
+          <li>H.264, exactly 1080×1920, 9:16, yuv420p</li>
+          <li>AAC audio, audible (mean volume above −55 dB)</li>
+          <li>Duration within ±0.5 s of the timeline and ±2 s of the target</li>
+          <li>Scenes in order 1–7, at least 7 subtitle cues</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================================================== STATUS -->
+  <section class="section" aria-labelledby="status">
+    <div class="section-head">
+      <div class="eyebrow">Project status</div>
+      <h2 id="status">What the status badge means</h2>
+      <p>The server sends <code>available_actions</code> for each status, and the UI shows only those buttons.</p>
+    </div>
+    <div class="card">
+      <div class="states">
+        <span class="st">draft</span><span class="to">→</span>
+        <span class="st">generating_story</span><span class="to">→</span>
+        <span class="st wait">awaiting_approval</span><span class="to">→</span>
+        <span class="st">approved</span><span class="to">→</span>
+        <span class="st">generating_media</span><span class="to">→</span>
+        <span class="st">media_ready</span><span class="to">→</span>
+        <span class="st">rendering</span><span class="to">→</span>
+        <span class="st done">completed</span>
+      </div>
+      <div class="states" style="margin-top:6px">
+        <span class="to">side paths:</span>
+        <span class="st">revising</span><span class="to">(request revision)</span>
+        <span class="st bad">rejected</span><span class="to">(reject)</span>
+        <span class="st bad">failed</span><span class="to">(any error → Retry, or Edit &amp; re-approve)</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================================================== HOW TO USE -->
+  <section class="section" aria-labelledby="howto">
+    <div class="section-head">
+      <div class="eyebrow">Using the app</div>
+      <h2 id="howto">Make a Reel, step by step</h2>
+      <p>Open <code>http://localhost:5173</code> and sign in (an admin or editor account is needed to create projects).</p>
+    </div>
+    <ol class="steps">
+      <li><b>New project</b><span>Write the brief: topic, mood, audience, length (30–90 s, default 60).</span></li>
+      <li><b>Generate story</b><span>The story, the 7 scenes and the QA report arrive together. With Gemini, about a minute and a half.</span></li>
+      <li><b>Read and edit</b><span>Story and Storyboard tabs. Fix any line yourself; the QA report shows what it flagged.</span></li>
+      <li class="human"><b>Decide in the Approval tab</b><span>Approve, Reject, or Request revision with a note (whole story or scenes only).</span></li>
+      <li><b>Add images and music (optional)</b><span>Media tab: upload a picture per scene and a music track you have the rights to.</span></li>
+      <li><b>Wait for the render</b><span>Media → FFmpeg → Video QA run on their own. The badge turns <code>completed</code>.</span></li>
+      <li><b>Watch and download</b><span>Video tab: play the MP4 and download it for Facebook.</span></li>
+      <li class="human"><b>If Video QA fails</b><span>The message names the scenes that ran long. Click <b style="display:inline;font-family:inherit;font-size:inherit">Edit &amp; re-approve</b>, shorten them, approve again.</span></li>
+    </ol>
+  </section>
+
+  <!-- ===================================================== RUN -->
+  <section class="section" aria-labelledby="run">
+    <div class="section-head">
+      <div class="eyebrow">Run it (Windows · PowerShell)</div>
+      <h2 id="run">Start the servers</h2>
+    </div>
+    <div class="codebox">
+      <button class="copy" type="button" id="copy-run" data-target="run-code">Copy</button>
+<pre id="run-code"><span class="c"># terminal 1: API on http://127.0.0.1:8000 (docs at /docs)</span>
+cd "E:\Python Project\Bangla Reels Harness"
+.\scripts\start-backend.ps1
+
+<span class="c"># terminal 2: web app on http://localhost:5173</span>
+.\scripts\start-frontend.ps1
+
+<span class="c"># checks</span>
+cd backend
+.\.venv\Scripts\python.exe -m app.cli ollama-test   <span class="c"># tests the active text AI (Gemini or Ollama)</span>
+.\.venv\Scripts\python.exe -m app.cli tts-eval      <span class="c"># tests the Bangla voices</span>
+.\.venv\Scripts\python.exe -m pytest                <span class="c"># 112 tests</span></pre>
+    </div>
+    <div class="note">The text-AI choice lives in <code>backend\.env</code> (<code>LLM_PROVIDER=gemini</code> or <code>ollama</code>) and can be changed later in Settings. Keep API keys in <code>.env</code> only; it is git-ignored.</div>
+  </section>
+
+  <!-- ===================================================== API -->
+  <section class="section" aria-labelledby="api">
+    <div class="section-head">
+      <div class="eyebrow">REST API · /api/v1</div>
+      <h2 id="api">Endpoints</h2>
+      <p>Long jobs return <code>202 Accepted</code>; poll <code>/status</code> for progress.</p>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Group</th><th>Endpoints</th></tr></thead>
+        <tbody>
+          <tr><td><b>Auth</b></td><td><code>POST /auth/login</code> · <code>GET /auth/me</code> · <code>GET|POST /users</code></td></tr>
+          <tr><td><b>Projects</b></td><td><code>POST /projects</code> · <code>GET /projects</code> · <code>GET|PATCH /projects/{id}</code> · <code>POST …/duplicate</code> · <code>GET …/status</code> · <code>GET …/history</code></td></tr>
+          <tr><td><b>Story</b></td><td><code>POST …/generate-story</code> · <code>POST …/generate-storyboard</code> · <code>POST …/qa</code> · <code>PATCH …/story</code> · <code>PATCH …/scenes/{scene_id}</code></td></tr>
+          <tr><td><b>Approval</b></td><td><code>POST …/approve</code> · <code>POST …/reject</code> · <code>POST …/request-revision</code> · <code>POST …/reopen</code></td></tr>
+          <tr><td><b>Media &amp; video</b></td><td><code>POST …/generate-media</code> · <code>POST …/render</code> · <code>POST …/retry</code> · <code>POST …/scenes/{scene_id}/image</code> · <code>POST|DELETE …/music</code> · <code>GET …/download</code></td></tr>
+          <tr><td><b>Settings</b></td><td><code>GET|PUT /settings</code> · <code>GET /tts/engines</code> · <code>POST /tts/preview</code></td></tr>
+          <tr><td><b>System</b></td><td><code>GET /health</code> · <code>GET /system/status</code> · <code>GET /ollama/test</code> · <code>GET /ollama/models</code> · <code>GET /dashboard/summary</code></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- ===================================================== STACK -->
+  <section class="section" aria-labelledby="stack">
+    <div class="section-head">
+      <div class="eyebrow">Stack</div>
+      <h2 id="stack">Built with</h2>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <tbody>
+          <tr><td><b>Backend</b></td><td>Python 3.12 · FastAPI · Pydantic v2 · SQLAlchemy 2 · Alembic</td></tr>
+          <tr><td><b>Workflow</b></td><td>LangGraph (interrupt / resume, PostgresSaver checkpoints in schema <code>langgraph</code>)</td></tr>
+          <tr><td><b>Text AI</b></td><td><code>openai</code> SDK → Gemini (<code>gemini-flash-latest</code>) or Ollama</td></tr>
+          <tr><td><b>Database</b></td><td>PostgreSQL 16 (UUID keys, JSONB, audit log, AI call log)</td></tr>
+          <tr><td><b>Media</b></td><td>MMS / Gemini / espeak-ng / Piper TTS · FFmpeg with libass</td></tr>
+          <tr><td><b>Frontend</b></td><td>React · TypeScript · Vite · Tailwind CSS</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <footer>Bangla Reels Harness · Facts taken from the source code (<span class="mono">reel_graph.py</span>, <span class="mono">timing.py</span>, <span class="mono">renderer.py</span>, <span class="mono">routes/*</span>) on 10 Dec 2026.</footer>
+</div>
+
+<script>
+document.querySelectorAll('.copy').forEach(function (btn) {
+  btn.addEventListener('click', function () {
+    var el = document.getElementById(btn.dataset.target);
+    var text = el.innerText;
+    function done(label) { btn.textContent = label; setTimeout(function () { btn.textContent = 'Copy'; }, 1600); }
+    function fallback() {
+      var r = document.createRange(); r.selectNodeContents(el);
+      var s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+      done('Selected');
+    }
+    try {
+      navigator.clipboard.writeText(text).then(function () { done('Copied'); }, fallback);
+    } catch (e) { fallback(); }
+  });
+});
+</script>
+</body>
+</html>
