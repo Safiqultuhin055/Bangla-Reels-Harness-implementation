@@ -1,0 +1,39 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [Unreleased]
+
+### Added
+- **Text-AI provider switch.** Settings → Story AI selects **Gemini** (API key) or **local Ollama**; Ollama Cloud remains available through the same setting. One OpenAI-compatible client serves every provider, with provider-aware error messages.
+- **Gemini voice engine** (`TTS_ENGINE=gemini`). Natural Bangla narration. Only the narration is sent (style prompts were sometimes read aloud), audio that is implausibly long is rejected, speed is applied with FFmpeg, and a used-up daily quota fails fast with a clear message.
+- **Narration fitter agent.** After the Scene Director, narration over a scene's word budget is rewritten by one small request, checked by counting words, instead of failing Story QA and regenerating the whole storyboard.
+- **Edit & re-approve** (`POST /projects/{id}/reopen`). Reopens a finished or failed approved story as a new unapproved version. Voices and images of unchanged scenes are carried over.
+- Clearer Video QA failure message that names the scenes which overran their slot.
+- `docs/TECHNICAL_INFOGRAPHIC.html`, a one-page visual overview.
+- `CONTRIBUTING.md`, `SECURITY.md` and this changelog.
+- Dashboard shows the active text AI; Settings shows the provider choice and the Gemini voice option.
+
+### Changed
+- README rewritten with features, configuration, usage, project structure and limitations.
+- Test suite grew from 100 to 112 tests.
+- Tests pin their environment so a developer's local Ollama server or keys are never called.
+
+### Fixed
+- The OpenAI client could not be constructed outside tests with `openai` 3.x (it rejected the `httpx.Timeout` object).
+- An approved story could not be edited after its video failed QA (resolved by Edit & re-approve).
+
+## [1.0.0] - 2026-12-05
+
+First complete version of the pipeline.
+
+### Added
+- FastAPI backend, PostgreSQL schema (12 tables, Alembic migration) and React/Vite/Tailwind dashboard.
+- LangGraph workflow with durable PostgresSaver checkpoints: story → scenes → story QA → human approval → media → render → video QA.
+- Story Generator, Scene Director (exactly 7 scenes, code-assigned timing), Story QA (rules + LLM review) and Final Video QA (13 checks).
+- Mandatory human approval: approve, reject, or request a revision of the whole story or only the scenes.
+- Media production: placeholder images, ComfyUI adapter, validated image uploads, Meta MMS Bangla TTS, SRT and burned ASS subtitles, optional music with side-chain ducking.
+- FFmpeg renderer: Ken Burns clips, xfade transitions, 1080×1920 H.264/AAC output, fast preview mode.
+- JWT authentication, roles, owner scoping, rate limiting, audit log and AI call log.
+- Recovery: restart-safe pending approvals, crash recovery on startup and a Retry action.
+- PowerShell setup scripts, database backup and restore, and eleven documents.
