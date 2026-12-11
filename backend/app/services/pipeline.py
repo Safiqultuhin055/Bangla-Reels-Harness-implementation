@@ -30,6 +30,7 @@ from app.agents.scene_director import SceneDirectorAgent
 from app.agents.story_generator import StoryBrief, StoryGeneratorAgent
 from app.agents.story_qa import StoryQAAgent
 from app.agents.video_qa import FinalVideoQAAgent, VideoExpectations
+from app.core.config import get_settings
 from app.core.errors import InvalidStateError, NotFoundError
 from app.database.session import session_scope
 from app.models import (
@@ -55,7 +56,14 @@ from app.services.deps import get_dependencies
 from app.services.ffmpeg import FFmpegError
 from app.services.images import ImageGenerationError, SceneImageRequest
 from app.services.llm.ollama_client import LLMError, LLMNotConfiguredError, StructuredOutputError, StructuredResult
-from app.services.renderer import QUALITY_PRESETS, RenderError, RenderOptions, RenderScene, VideoRenderer
+from app.services.renderer import (
+    QUALITY_PRESETS,
+    RenderError,
+    RenderOptions,
+    RenderScene,
+    VideoRenderer,
+    resolve_clip_workers,
+)
 from app.services.runtime_settings import RuntimeSettings, load_runtime_settings
 from app.services.timing import build_timing
 from app.services.tts.engines import TTSEngine, TTSError, effective_concurrency
@@ -598,6 +606,7 @@ def step_render(project_id: uuid.UUID, quality: str | None = None, *, actor_id: 
             music_path=storage.resolve(music.relative_path) if music and music.relative_path else None,
             music_volume=rt.music_volume, font=rt.subtitle_font, font_size=rt.subtitle_font_size,
             show_onscreen_text=rt.show_onscreen_text,
+            clip_workers=resolve_clip_workers(get_settings().render_clip_workers),
         )
         render = VideoRender(project_id=project_id, story_draft_id=draft.id, quality=quality,
                              status=RenderStatus.RENDERING.value, started_at=datetime.now(UTC))
@@ -642,7 +651,7 @@ def step_render(project_id: uuid.UUID, quality: str | None = None, *, actor_id: 
         audit.record(db, "render.completed", f"{quality} render finished ({result.total_duration:.1f}s video)",
                      project_id=project_id, actor_id=actor_id,
                      details={"render_id": str(render_id), "quality": quality, "duration_s": duration,
-                              "timings": result.timings})
+                              "clip_workers": options.clip_workers, "timings": result.timings})
     _log_timing("render", project_id, duration, result.timings)
     return render_id
 

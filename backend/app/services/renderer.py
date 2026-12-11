@@ -4,7 +4,8 @@ Pipeline
 1. plan      - fit each scene's narration audio into its time slot (gentle speed-up, max 1.25x;
                the scene is extended only if speech still does not fit, which video QA reports).
 2. narration - per-scene audio padded/trimmed to the exact scene length, concatenated (48 kHz stereo).
-3. clips     - one H.264 clip per scene from its still image with a Ken Burns move (zoompan).
+3. clips     - one H.264 clip per scene from its still image with a Ken Burns move (zoompan); up to
+               RenderOptions.clip_workers clips are encoded at the same time (zoompan is single-threaded).
 4. compose   - xfade transitions, burned-in ASS subtitles (libass, Bangla shaping via HarfBuzz),
                narration + optional background music with side-chain ducking, H.264/AAC MP4.
 Wall-clock seconds of stages 2-4 (and of each scene clip) are returned in RenderResult.timings.
@@ -14,9 +15,12 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import shutil
+import threading
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
@@ -27,6 +31,12 @@ from app.services.subtitles import SceneTimeline, build_cues, write_ass, write_s
 logger = logging.getLogger(__name__)
 
 ProgressFn = Callable[[int, str], None]
+
+MAX_CLIP_WORKERS = 8
+# RENDER_CLIP_WORKERS=auto: one clip worker per AUTO_CPUS_PER_CLIP_WORKER logical CPUs, at most
+# AUTO_MAX_CLIP_WORKERS (see resolve_clip_workers and docs/FFMPEG_SETUP.md for the measurements).
+AUTO_CPUS_PER_CLIP_WORKER = 4
+AUTO_MAX_CLIP_WORKERS = 3
 
 QUALITY_PRESETS = {
     "preview": {"width": 540, "height": 960, "fps": 24, "prescale": 1.5, "crf": 28, "preset": "veryfast",
@@ -76,6 +86,8 @@ class RenderOptions:
     lead_in: float = 0.25
     tail: float = 0.35
     max_tempo: float = 1.25
+    # Scene clips encoded at the same time (1 = one after another). See resolve_clip_workers().
+    clip_workers: int = 1
 
     @property
     def preset(self) -> dict:
@@ -166,6 +178,70 @@ def _zoompan(camera: str, frames: int, w: int, h: int, fps: int) -> str:
     return f"zoompan=z='{z}':x='{x}':y='{y}':d={frames}:s={w}x{h}:fps={fps}"
 
 
+def resolve_clip_workers(setting: str | int, cpus: int | None = None) -> int:
+    """Scene clips to encode at the same time for RENDER_CLIP_WORKERS ("auto" or 1-8).
+
+    "auto" = cpus // 4, clamped to 1..3. zoompan is single-threaded, so parallel clips use idle cores: on a
+    12-thread laptop CPU, 3 clips with 4 x264 threads each made the clip stage 24-34% faster, while 4 or 6
+    clips gained less. Machines with fewer than 8 logical CPUs keep rendering one clip at a time, as before.
+    """
+    text = str(setting).strip().lower()
+    if text in ("", "auto"):
+        cpus = cpus if cpus is not None else (os.cpu_count() or 1)
+        return max(1, min(AUTO_MAX_CLIP_WORKERS, cpus // AUTO_CPUS_PER_CLIP_WORKER))
+    return max(1, min(MAX_CLIP_WORKERS, int(text)))
+
+
+def _encode_clip(args: list[str], stop: threading.Event) -> float | None:
+    """Run one clip encode (in a worker thread); None = skipped because another clip already failed."""
+    if stop.is_set():
+        return None
+    t_clip = time.perf_counter()
+    try:
+        ffmpeg.run_ffmpeg(args)
+    except Exception:
+        stop.set()  # clips that have not started yet are skipped
+        raise
+    return _since(t_clip)
+
+
+def render_clips(jobs: list[tuple[int, list[str]]], workers: int, progress: ProgressFn) -> dict[int, float]:
+    """Encode the scene clips, up to `workers` at a time; returns seconds per scene number.
+
+    `jobs` is (scene number, ffmpeg arguments) in scene order; every job writes its own file, so the order of
+    the final video never depends on which clip finishes first. Progress is reported from the calling thread
+    only, as clips finish, so it never moves backwards. On a failure no further clip is started, running clips
+    finish, and the error of the lowest failed scene number is raised.
+    """
+    workers = max(1, min(workers, len(jobs)))
+    stop = threading.Event()
+    seconds: dict[int, float] = {}
+    failures: dict[int, Exception] = {}
+    with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="clip") as pool:
+        futures = {pool.submit(_encode_clip, args, stop): n for n, args in jobs}
+        try:
+            for future in as_completed(futures):
+                n = futures[future]
+                try:
+                    elapsed = future.result()
+                except Exception as exc:  # noqa: BLE001 - kept and re-raised below (lowest failed scene wins)
+                    failures[n] = exc
+                    continue
+                if elapsed is None:
+                    continue
+                seconds[n] = elapsed
+                progress(15 + int(55 * len(seconds) / len(jobs)),
+                         f"Rendered scene {n} ({len(seconds)}/{len(jobs)})")
+        except BaseException:
+            stop.set()  # e.g. the progress callback failed: start no further clips
+            raise
+    if failures:
+        if len(failures) > 1:
+            logger.warning("Clip rendering failed for scenes %s", sorted(failures))
+        raise failures[min(failures)]
+    return seconds
+
+
 class VideoRenderer:
     def __init__(self, work_dir: Path):
         self.work_dir = work_dir
@@ -246,9 +322,13 @@ class VideoRenderer:
 
         # ---- per-scene clips ---------------------------------------------------------
         t_stage = time.perf_counter()
-        clips: list[Path] = []
-        clip_timings: list[dict] = []
         sw, sh = int(w * p["prescale"]) // 2 * 2, int(h * p["prescale"]) // 2 * 2
+        workers = max(1, min(options.clip_workers, MAX_CLIP_WORKERS, len(scenes)))
+        # Parallel clips share the CPUs: each x264 encoder gets cpus // workers threads instead of its default
+        # (about 1.5x all cores), which measured faster than oversubscribing. One clip at a time is unchanged.
+        threads = ["-threads", str(max(1, (os.cpu_count() or 1) // workers))] if workers > 1 else []
+        clips: list[Path] = []
+        jobs: list[tuple[int, list[str]]] = []
         for idx, (s, ps) in enumerate(zip(scenes, plan, strict=True)):
             clip_len = ps.duration + (T if idx < len(scenes) - 1 else 0.0)
             frames = max(int(round(clip_len * fps)), 1)
@@ -260,15 +340,13 @@ class VideoRenderer:
                 "format=yuv420p",
             ])
             clip = self.work_dir / f"clip_{s.scene_number:02d}.mp4"
-            t_clip = time.perf_counter()
-            ffmpeg.run_ffmpeg([
-                "-i", str(s.image_path), "-vf", vf, "-frames:v", str(frames), "-r", str(fps),
-                "-c:v", "libx264", "-preset", p["clip_preset"], "-crf", str(p["clip_crf"]), "-an", str(clip),
-            ])
             clips.append(clip)
-            clip_timings.append({"scene": s.scene_number, "clip_s": _since(t_clip)})
-            progress(15 + int(55 * (idx + 1) / len(scenes)), f"Rendered scene {s.scene_number}/{len(scenes)}")
-
+            jobs.append((s.scene_number, [
+                "-i", str(s.image_path), "-vf", vf, "-frames:v", str(frames), "-r", str(fps),
+                "-c:v", "libx264", "-preset", p["clip_preset"], "-crf", str(p["clip_crf"]), *threads, "-an", str(clip),
+            ]))
+        clip_seconds = render_clips(jobs, workers, progress)
+        clip_timings = [{"scene": n, "clip_s": clip_seconds[n]} for n, _ in jobs]
         timings["clips_s"] = _since(t_stage)
 
         # ---- final composition ----------------------------------------------------------

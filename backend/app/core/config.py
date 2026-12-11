@@ -12,7 +12,7 @@ import sys
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import SecretStr
+from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
@@ -74,6 +74,8 @@ class Settings(BaseSettings):
 
     ffmpeg_path: str = ""
     ffprobe_path: str = ""
+    # Scene clips the renderer encodes at the same time: "auto" (from the CPU count) or 1-8.
+    render_clip_workers: str = "auto"
 
     tts_engine: str = "mms"
     tts_mms_model: str = "facebook/mms-tts-ben"
@@ -93,6 +95,14 @@ class Settings(BaseSettings):
 
     rate_limit_login_per_minute: int = 10
     rate_limit_ai_per_hour: int = 60
+
+    @field_validator("render_clip_workers", mode="before")
+    @classmethod
+    def _check_render_clip_workers(cls, value: object) -> str:
+        text = str(value).strip().lower() or "auto"
+        if text != "auto" and not (text.isdigit() and 1 <= int(text) <= 8):
+            raise ValueError("RENDER_CLIP_WORKERS must be 'auto' or a number from 1 to 8")
+        return text
 
     # ------------------------------------------------------------------ helpers
     @property

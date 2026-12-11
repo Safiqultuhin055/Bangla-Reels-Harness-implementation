@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import io
+import threading
+import time
 import uuid
+from pathlib import Path
 
 import pytest
 from PIL import Image
@@ -11,7 +14,15 @@ from PIL import Image
 from app.agents.video_qa import FinalVideoQAAgent, VideoExpectations
 from app.services import ffmpeg, storage
 from app.services.images import PlaceholderImageProvider, SceneImageRequest
-from app.services.renderer import RenderOptions, RenderScene, VideoRenderer, plan_timeline, xfade_name
+from app.services.renderer import (
+    RenderOptions,
+    RenderScene,
+    VideoRenderer,
+    plan_timeline,
+    render_clips,
+    resolve_clip_workers,
+    xfade_name,
+)
 from app.services.timing import build_timing
 from tests.conftest import auth
 from tests.test_api import BRIEF
@@ -133,12 +144,13 @@ def test_xfade_mapping():
 
 
 @pytest.mark.slow
-def test_render_preview_and_validate(tmp_path):
+@pytest.mark.parametrize("clip_workers", [1, 3])
+def test_render_preview_and_validate(tmp_path, clip_workers):
     scenes = _scenes(tmp_path, long_scene=4)
     music = tmp_path / "music.wav"
     ffmpeg.run_ffmpeg(["-f", "lavfi", "-i", "sine=frequency=180:duration=15", "-ac", "2", str(music)])
-    result = VideoRenderer(tmp_path / "job").render(scenes, RenderOptions(quality="preview", music_path=music),
-                                                    tmp_path / "out.mp4")
+    options = RenderOptions(quality="preview", music_path=music, clip_workers=clip_workers)
+    result = VideoRenderer(tmp_path / "job").render(scenes, options, tmp_path / "out.mp4")
     info = ffmpeg.media_info(result.output_path)
     assert (info.width, info.height) == (540, 960) and info.video_codec == "h264" and info.audio_codec == "aac"
     assert abs(info.duration - result.total_duration) < 0.3
@@ -156,6 +168,91 @@ def test_render_preview_and_validate(tmp_path):
     report = FinalVideoQAAgent().run(result.output_path, wrong, result.manifest, result.srt_path)
     assert not report["passed"]
     assert {c["name"] for c in report["checks"] if not c["passed"]} == {"resolution"}
+
+
+def test_resolve_clip_workers():
+    assert [resolve_clip_workers("auto", cpus) for cpus in (1, 2, 4, 7, 8, 12, 32)] == [1, 1, 1, 1, 2, 3, 3]
+    assert resolve_clip_workers("", 12) == resolve_clip_workers("AUTO", 12) == 3
+    assert [resolve_clip_workers(v, 1) for v in ("1", "3", 8, "20", "0")] == [1, 3, 8, 8, 1]
+
+
+def test_render_clip_workers_setting():
+    from app.core.config import Settings
+
+    assert Settings(render_clip_workers=" Auto ").render_clip_workers == "auto"
+    assert Settings(render_clip_workers="").render_clip_workers == "auto"
+    assert Settings(render_clip_workers=3).render_clip_workers == "3"
+    for bad in ("0", "9", "fast", "-1"):
+        with pytest.raises(ValueError, match="RENDER_CLIP_WORKERS"):
+            Settings(render_clip_workers=bad)
+
+
+def _clip_jobs() -> list[tuple[int, list[str]]]:
+    return [(n, ["-i", f"img{n}.png", f"clip_{n:02d}.mp4"]) for n in range(1, 8)]
+
+
+def _scene_of(args: list[str]) -> int:
+    return int(Path(args[-1]).stem.split("_")[1])
+
+
+def test_parallel_clips_keep_scene_order_and_monotonic_progress(monkeypatch):
+    lock = threading.Lock()
+    running: list[int] = []
+    peak = 0
+    finished: list[int] = []
+    all_started = threading.Barrier(3, timeout=10)
+
+    def fake_run(args: list[str], **_kwargs) -> None:
+        nonlocal peak
+        n = _scene_of(args)
+        with lock:
+            running.append(n)
+            peak = max(peak, len(running))
+        if n <= 3:
+            all_started.wait()  # scenes 1-3 really run at the same time
+        time.sleep(0.05 * (8 - n))  # later scenes finish sooner
+        with lock:
+            running.remove(n)
+            finished.append(n)
+
+    monkeypatch.setattr(ffmpeg, "run_ffmpeg", fake_run)
+    progress: list[tuple[int, str]] = []
+    seconds = render_clips(_clip_jobs(), 3, lambda pct, msg: progress.append((pct, msg)))
+
+    assert sorted(seconds) == list(range(1, 8)) and peak == 3
+    assert finished[:3] == [3, 2, 1]  # completion order differs from scene order...
+    pcts = [pct for pct, _ in progress]
+    assert pcts == sorted(pcts) and pcts[-1] == 70 and len(pcts) == 7  # ...but progress only moves forward
+
+
+def test_parallel_clip_failure_raises_lowest_failed_scene(monkeypatch):
+    scene5_failed = threading.Event()
+    started: list[int] = []
+
+    def fake_run(args: list[str], **_kwargs) -> None:
+        n = _scene_of(args)
+        started.append(n)
+        if n == 3:
+            assert scene5_failed.wait(10)  # scene 5 fails first, scene 3 afterwards
+            raise ffmpeg.FFmpegError("scene 3 broke")
+        if n == 5:
+            scene5_failed.set()
+            raise ffmpeg.FFmpegError("scene 5 broke")
+
+    monkeypatch.setattr(ffmpeg, "run_ffmpeg", fake_run)
+    with pytest.raises(ffmpeg.FFmpegError, match="scene 3 broke"):
+        render_clips(_clip_jobs(), 3, lambda pct, msg: None)
+
+    def fail_scene_2(args: list[str], **_kwargs) -> None:
+        started.append(_scene_of(args))
+        if _scene_of(args) == 2:
+            raise ffmpeg.FFmpegError("scene 2 broke")
+
+    started.clear()  # one worker: nothing after the failed clip is started
+    monkeypatch.setattr(ffmpeg, "run_ffmpeg", fail_scene_2)
+    with pytest.raises(ffmpeg.FFmpegError, match="scene 2 broke"):
+        render_clips(_clip_jobs(), 1, lambda pct, msg: None)
+    assert started == [1, 2]
 
 
 def test_video_qa_detects_missing_and_corrupt_files(tmp_path):

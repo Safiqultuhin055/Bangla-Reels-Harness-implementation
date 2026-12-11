@@ -115,6 +115,7 @@ All configuration lives in `backend/.env`, which is **git-ignored**. Copy [backe
 | `TTS_MAX_CONCURRENCY` | Scenes voiced at the same time. `0` (default) uses the engine's value: Gemini 3, the local engines 1. Keep MMS at 1 |
 | `IMAGE_PROVIDER`, `COMFYUI_URL` | `placeholder` (default) or ComfyUI |
 | `FFMPEG_PATH`, `FFPROBE_PATH` | Only needed if FFmpeg is not on `PATH` |
+| `RENDER_CLIP_WORKERS` | Scene clips encoded at the same time while rendering. `auto` (default): logical CPUs ÷ 4, from 1 to 3; or `1`–`8` |
 | `MEDIA_ROOT`, `MAX_UPLOAD_MB` | Where generated files live and the upload size limit |
 
 Most model, voice, render and subtitle options can also be changed at runtime in **Settings**. API keys are never returned by the API; it reports only whether each key is configured.
