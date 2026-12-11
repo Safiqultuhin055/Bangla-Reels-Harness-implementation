@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import json
+import threading
+import time
+import wave
 from pathlib import Path
 
 from app.schemas.ai_outputs import NarrationFixOutput, QAReviewOutput, StoryboardOutput, StoryOutput
 from app.services import ffmpeg
 from app.services.bangla import word_count
 from app.services.llm.ollama_client import LLMError, LLMResult, StructuredResult
-from app.services.tts.engines import EngineStatus, SynthesisResult
+from app.services.tts.engines import EngineStatus, SynthesisResult, TTSError
 
 STORY = {
     "title": "মায়ের শেষ চিঠি",
@@ -140,19 +143,71 @@ class FakeTTS:
     """Test-only engine: a sine tone whose length follows normal Bangla speaking pace."""
 
     name = "fake-test-tts"
+    max_concurrency = 1
 
     def __init__(self, available: bool = True):
         self.available = available
         self.calls = 0
+        self.active = 0  # synthesize() calls running right now
+        self.peak = 0    # most calls that ever ran at the same time
+        self._lock = threading.Lock()
 
     def status(self) -> EngineStatus:
         return EngineStatus(self.name, self.available, "test tone generator" if self.available else "disabled in test",
                             "n/a", "n/a")
 
+    def _enter(self) -> None:
+        with self._lock:
+            self.calls += 1
+            self.active += 1
+            self.peak = max(self.peak, self.active)
+
+    def _leave(self) -> None:
+        with self._lock:
+            self.active -= 1
+
+    @staticmethod
+    def _duration(text: str, speed: float) -> float:
+        return round(word_count(text) / 2.2 / speed + 0.4, 2)
+
     def synthesize(self, text: str, out_path: Path, speed: float = 1.0) -> SynthesisResult:
-        self.calls += 1
-        duration = round(word_count(text) / 2.2 / speed + 0.4, 2)
-        out_path.parent.mkdir(parents=True, exist_ok=True)
-        ffmpeg.run_ffmpeg(["-f", "lavfi", "-i", f"sine=frequency=440:duration={duration}", "-ar", "16000", "-ac", "1",
-                           str(out_path)])
-        return SynthesisResult(out_path, ffmpeg.audio_duration(out_path), 16000, "test-tone")
+        self._enter()
+        try:
+            duration = self._duration(text, speed)
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            ffmpeg.run_ffmpeg(["-f", "lavfi", "-i", f"sine=frequency=440:duration={duration}", "-ar", "16000",
+                               "-ac", "1", str(out_path)])
+            return SynthesisResult(out_path, ffmpeg.audio_duration(out_path), 16000, "test-tone")
+        finally:
+            self._leave()
+
+
+class SlowFakeTTS(FakeTTS):
+    """Network-like test engine: each call waits `delay` seconds (like a cloud request), then writes a silent WAV
+    without FFmpeg. Narrations listed in `failures` raise TTSError after waiting that many seconds."""
+
+    name = "fake-slow-tts"
+
+    def __init__(self, delay: float = 0.3, max_concurrency: int = 3, failures: dict[str, float] | None = None):
+        super().__init__()
+        self.delay = delay
+        self.max_concurrency = max_concurrency
+        self.failures = dict(failures or {})
+
+    def synthesize(self, text: str, out_path: Path, speed: float = 1.0) -> SynthesisResult:
+        self._enter()
+        try:
+            if text in self.failures:
+                time.sleep(self.failures[text])
+                raise TTSError("simulated network failure")
+            time.sleep(self.delay)
+            duration = self._duration(text, speed)
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            with wave.open(str(out_path), "wb") as wf:
+                wf.setnchannels(1)
+                wf.setsampwidth(2)
+                wf.setframerate(16000)
+                wf.writeframes(bytes(2 * int(duration * 16000)))
+            return SynthesisResult(out_path, duration, 16000, "test-slow")
+        finally:
+            self._leave()

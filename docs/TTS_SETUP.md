@@ -47,6 +47,7 @@ How the engine behaves (tested on 2026-12-05):
 - **Quotas:**
   - A short rate limit (a few seconds) is retried automatically.
   - When the **daily** quota runs out, the job fails immediately with a clear message. Voices already made are kept, so **Retry** continues with the remaining scenes.
+- **Parallel requests:** up to 3 scenes are requested at the same time (the engine is network-bound), so the voice step takes roughly a third of the sequential time. The number of requests, and so the daily quota used, is unchanged. `TTS_MAX_CONCURRENCY` changes the limit.
 - **Fallback:** the app never switches to another voice on its own. Choose MMS in Settings if you need offline or unlimited synthesis.
 
 ## Install
@@ -84,12 +85,16 @@ TTS_PIPER_MODEL_PATH=C:\voices\bn_BD-voice.onnx
 | Speed | `TTS_SPEED` or Settings (0.7–1.3) | 1.0 |
 | Voice override | Settings → Voice (Gemini voice name, espeak voice name or Piper model path) | engine default |
 | MMS model id | `TTS_MMS_MODEL` | `facebook/mms-tts-ben` |
+| Scenes voiced at the same time | `TTS_MAX_CONCURRENCY` (`0` = engine default, otherwise 1–8; it replaces the engine value) | `0`: Gemini 3, MMS / espeak-ng / Piper 1 |
+
+**Keep MMS at 1.** Its model is not thread-safe, so the engine runs one sentence at a time behind a lock. A higher value only adds idle threads. espeak-ng and Piper are local CPU processes and gain little from parallel runs.
 
 ## How narration is produced
 
 1. Narration is split into sentences at `।`, `?` or `!`. Each sentence is synthesized separately with a fixed seed, so the same text always gives the same audio. Sentences are joined with 0.28 s pauses and peak-normalised. Output is a 16 kHz mono WAV.
 2. Audio duration is validated: under 0.3 s fails, and audio longer than 1.25× the scene slot produces a warning.
 3. Audio is cached by `sha256(engine | voice | speed | text)`. Re-renders reuse it, and changing the narration regenerates it.
-4. The renderer fits each clip into its scene slot. It speeds audio up by at most 1.25× without changing pitch (`atempo`). If the clip still does not fit, it extends the scene, and Final Video QA reports any overrun beyond the duration tolerance.
+4. Media production makes all scene images first, then voices the scenes that need it on a thread pool bounded by the engine's concurrency (see the table above). Each voice is saved in its own short database transaction as soon as it is ready. If one scene fails, no further scene is started, scenes already running finish and are kept, and the job fails with the error of the lowest failed scene number. **Retry** reuses the voices already made.
+5. The renderer fits each clip into its scene slot. It speeds audio up by at most 1.25× without changing pitch (`atempo`). If the clip still does not fit, it extends the scene, and Final Video QA reports any overrun beyond the duration tolerance.
 
 **No silent substitution:** if the configured engine is unavailable, media production fails with "TTS engine 'x' is not available … No other voice is substituted automatically."

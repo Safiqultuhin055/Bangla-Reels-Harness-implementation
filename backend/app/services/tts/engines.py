@@ -10,6 +10,11 @@ Engines
 - piper  : Piper TTS with a user-supplied Bangla .onnx voice (no official Bangla voice ships today).
 - gemini : Google Gemini TTS (cloud, needs GEMINI_API_KEY). Natural, expressive Bangla
            (reads emotion from the text). Narration text is sent to Google. Usage follows the Gemini API terms.
+
+Each engine declares ``max_concurrency``: how many scenes media production may synthesize at the same
+time with one engine instance. Local engines are CPU-bound (MMS is not thread-safe) and use 1; the
+network-bound Gemini engine uses 3. ``TTS_MAX_CONCURRENCY`` replaces the engine value (see
+``effective_concurrency``).
 """
 
 from __future__ import annotations
@@ -62,8 +67,14 @@ class EngineStatus:
     license: str
 
 
+# Upper bound for parallel synthesize() calls, whatever an engine or TTS_MAX_CONCURRENCY asks for.
+MAX_TTS_CONCURRENCY = 8
+
+
 class TTSEngine(Protocol):
     name: str
+    # Parallel synthesize() calls one instance supports; every engine class sets it (default 1).
+    max_concurrency: int
 
     def status(self) -> EngineStatus: ...
 
@@ -95,6 +106,7 @@ def _write_wav(path: Path, samples, sample_rate: int) -> None:  # noqa: ANN001 -
 # --------------------------------------------------------------------------- MMS (VITS)
 class MMSEngine:
     name = "mms"
+    max_concurrency = 1  # CPU torch model, not thread-safe (synthesize() serializes on _lock anyway)
     _cache: dict[str, tuple[object, object]] = {}
     _lock = threading.Lock()
 
@@ -176,6 +188,7 @@ def _find_espeak() -> str | None:
 
 class EspeakEngine:
     name = "espeak"
+    max_concurrency = 1  # local CPU process and near-instant: parallel calls gain nothing
 
     def __init__(self, voice: str | None = None):
         self.voice = voice or get_settings().tts_espeak_voice or "bn"
@@ -216,6 +229,7 @@ class EspeakEngine:
 # --------------------------------------------------------------------------- Piper
 class PiperEngine:
     name = "piper"
+    max_concurrency = 1  # each call loads the .onnx voice in its own CPU-heavy process
 
     def __init__(self, model_path: str | None = None):
         self.model_path = model_path or get_settings().tts_piper_model_path
@@ -254,7 +268,10 @@ class GeminiTTSEngine:
     # Only the narration is sent. Style instructions ("Say warmly: ...") were tested and are sometimes spoken
     # aloud (2026-12 probe: up to 14 s of English for a 6-word line); the model already reads emotionally from
     # the text itself. systemInstruction is rejected by the TTS models.
+    # Thread-safe: settings are read once in __init__ and never mutated; each call uses only locals and its own
+    # output files, and a shared httpx.Client is safe for concurrent requests (httpx.post makes its own client).
     name = "gemini"
+    max_concurrency = 3  # network-bound: overlap requests (the daily request quota is the same either way)
     LICENSE = "Gemini API terms (cloud service)"
     QUALITY = "high (natural, expressive)"
     MAX_ATTEMPTS = 4
@@ -400,6 +417,17 @@ def _gemini_error_message(resp: httpx.Response, model: str, retry_after: float |
                     "click Retry later, enable billing on the Gemini key, or switch Settings > Voice to MMS.")
         return "Gemini TTS rate limit reached; try again in a minute"
     return f"Gemini TTS returned HTTP {resp.status_code}: {message[:200]}"
+
+
+def effective_concurrency(engine: TTSEngine) -> int:
+    """Scenes to synthesize at the same time with `engine`, clamped to 1..MAX_TTS_CONCURRENCY.
+
+    TTS_MAX_CONCURRENCY (> 0) replaces the engine's own ``max_concurrency``; 0 keeps it. MMS should stay at 1:
+    its model is not thread-safe, so calls are serialized and a higher value only adds threads.
+    """
+    override = get_settings().tts_max_concurrency
+    value = override if override > 0 else getattr(engine, "max_concurrency", 1)
+    return max(1, min(MAX_TTS_CONCURRENCY, int(value)))
 
 
 ENGINES = {"mms": MMSEngine, "espeak": EspeakEngine, "piper": PiperEngine, "gemini": GeminiTTSEngine}

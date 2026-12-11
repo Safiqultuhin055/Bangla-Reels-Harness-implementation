@@ -80,6 +80,9 @@ class Settings(BaseSettings):
     tts_piper_model_path: str = ""
     tts_espeak_voice: str = "bn"
     tts_speed: float = 1.0
+    # Scenes voiced at the same time. 0 = the engine's own value (gemini 3; mms, espeak, piper 1);
+    # 1-8 replaces it (clamped). Keep MMS at 1: its model is not thread-safe.
+    tts_max_concurrency: int = 0
 
     image_provider: str = "placeholder"
     comfyui_url: str = "http://127.0.0.1:8188"

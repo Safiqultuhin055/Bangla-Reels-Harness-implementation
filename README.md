@@ -112,6 +112,7 @@ All configuration lives in `backend/.env`, which is **git-ignored**. Copy [backe
 | `GEMINI_API_KEY`, `GEMINI_MODEL` | Gemini text AI |
 | `OLLAMA_BASE_URL`, `OLLAMA_API_KEY`, `OLLAMA_MODEL` | Ollama Cloud (`https://ollama.com/v1`) or local (`http://localhost:11434/v1`) |
 | `TTS_ENGINE` | `mms`, `gemini`, `espeak` or `piper` |
+| `TTS_MAX_CONCURRENCY` | Scenes voiced at the same time. `0` (default) uses the engine's value: Gemini 3, the local engines 1. Keep MMS at 1 |
 | `IMAGE_PROVIDER`, `COMFYUI_URL` | `placeholder` (default) or ComfyUI |
 | `FFMPEG_PATH`, `FFPROBE_PATH` | Only needed if FFmpeg is not on `PATH` |
 | `MEDIA_ROOT`, `MAX_UPLOAD_MB` | Where generated files live and the upload size limit |

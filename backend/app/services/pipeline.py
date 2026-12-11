@@ -15,9 +15,12 @@ from __future__ import annotations
 import hashlib
 import logging
 import shutil
+import threading
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import UTC, datetime
+from pathlib import Path
 
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
@@ -55,7 +58,7 @@ from app.services.llm.ollama_client import LLMError, LLMNotConfiguredError, Stru
 from app.services.renderer import QUALITY_PRESETS, RenderError, RenderOptions, RenderScene, VideoRenderer
 from app.services.runtime_settings import RuntimeSettings, load_runtime_settings
 from app.services.timing import build_timing
-from app.services.tts.engines import TTSError
+from app.services.tts.engines import TTSEngine, TTSError, effective_concurrency
 
 logger = logging.getLogger(__name__)
 
@@ -356,15 +359,24 @@ def step_story_qa(project_id: uuid.UUID, draft_id: uuid.UUID, actor_id: uuid.UUI
 
 # --------------------------------------------------------------------------- Agent 5
 class _Progress:
-    """Throttled progress writer (avoids a DB write for every ffmpeg tick)."""
+    """Throttled, monotonic progress writer (avoids a DB write for every ffmpeg tick).
+
+    Thread-safe: the check and the write happen under one lock, so concurrent callers never move the
+    stored progress backwards.
+    """
 
     def __init__(self, project_id: uuid.UUID, render_id: uuid.UUID | None = None):
         self.project_id, self.render_id, self.last = project_id, render_id, -10
+        self._lock = threading.Lock()
 
     def __call__(self, pct: int, message: str) -> None:
-        if pct - self.last < 3 and pct < 100:
-            return
-        self.last = pct
+        with self._lock:
+            if pct - self.last < 3 and pct < 100:
+                return
+            self.last = pct
+            self._write(pct, message)
+
+    def _write(self, pct: int, message: str) -> None:
         with session_scope() as db:
             db.execute(update(Project).where(Project.id == self.project_id)
                        .values(progress=max(0, min(100, pct)), status_message=message[:500]))
@@ -374,6 +386,35 @@ class _Progress:
 
 def _text_hash(engine: str, voice: str, speed: float, text: str) -> str:
     return hashlib.sha256(f"{engine}|{voice}|{speed:.2f}|{text}".encode()).hexdigest()
+
+
+def _synthesize_scene_voice(tts: TTSEngine, engine: str, speed: float, project_id: uuid.UUID, audio_dir: Path,
+                            sc: dict, thash: str) -> tuple[float, str | None]:
+    """Voice one scene and store it (runs in a worker thread).
+
+    No DB session is open during synthesize(); the VoiceAsset row is written in its own short transaction,
+    so a finished voice is kept even if another scene fails. Returns (synthesis seconds, optional warning).
+    """
+    out = audio_dir / f"scene_{sc['n']:02d}_{uuid.uuid4().hex[:8]}.wav"
+    t_item = time.perf_counter()
+    try:
+        res = tts.synthesize(sc["narration"], out, speed)
+    except TTSError as exc:
+        raise MediaError(f"Voice generation failed for scene {sc['n']}: {exc}", code="tts_failed") from exc
+    voice_s = _elapsed(t_item, 2)
+    if res.duration < 0.3:
+        raise MediaError(f"Voice for scene {sc['n']} is too short ({res.duration:.2f}s)", code="tts_invalid")
+    warning = None
+    if res.duration > sc["duration"] * 1.25:
+        warning = (f"Scene {sc['n']}: narration audio {res.duration:.1f}s exceeds the {sc['duration']:g}s slot; "
+                   "it will be sped up (max 1.25x) and the scene may be extended.")
+    with session_scope() as db:
+        db.execute(update(VoiceAsset).where(VoiceAsset.scene_id == sc["id"]).values(is_active=False))
+        db.add(VoiceAsset(project_id=project_id, scene_id=sc["id"], engine=engine, voice=res.voice,
+                          speed=speed, status=AssetStatus.READY.value,
+                          relative_path=storage.to_relative(res.path), duration_seconds=res.duration,
+                          sample_rate=res.sample_rate, text_sha256=thash))
+    return voice_s, warning
 
 
 def step_media_production(project_id: uuid.UUID, *, actor_id: uuid.UUID | None = None,
@@ -413,12 +454,13 @@ def step_media_production(project_id: uuid.UUID, *, actor_id: uuid.UUID | None =
     done = 0
     summary = {"images_generated": 0, "images_reused": 0, "voices_generated": 0, "voices_reused": 0,
                "image_provider": images.name, "tts_engine": st.name, "warnings": []}
-    scene_timings: list[dict] = []  # per scene: seconds spent generating its image / voice (None = reused)
+    ordered = sorted(scenes, key=lambda x: x["n"])
+    # per scene: seconds spent generating its image / voice (None = reused)
+    scene_timings = {sc["n"]: {"scene": sc["n"], "image_s": None, "voice_s": None} for sc in ordered}
 
-    for sc in sorted(scenes, key=lambda x: x["n"]):
-        timing: dict = {"scene": sc["n"], "image_s": None, "voice_s": None}
-        scene_timings.append(timing)
-        # ---- image
+    # ---- images, one scene at a time (placeholders are fast; ComfyUI is a single local queue)
+    for sc in ordered:
+        timing = scene_timings[sc["n"]]
         kept = image_keep.get(sc["id"])
         if kept and storage.resolve(kept).exists():
             summary["images_reused"] += 1
@@ -445,39 +487,65 @@ def step_media_production(project_id: uuid.UUID, *, actor_id: uuid.UUID | None =
             summary["images_generated"] += 1
         done += 1
 
-        # ---- voice
-        voice_name = rt.tts_voice or st.detail.split(" ")[0]
+    # ---- voices: unchanged narration is reused (hash of engine + voice + speed + text)
+    voice_name = rt.tts_voice or st.detail.split(" ")[0]
+    jobs: list[tuple[dict, str]] = []
+    for sc in ordered:
         thash = _text_hash(st.name, voice_name, rt.tts_speed, sc["narration"])
         kept_voice = voice_keep.get(sc["id"])
         if (not regenerate_voice and kept_voice and kept_voice[0] == thash and kept_voice[1]
                 and storage.resolve(kept_voice[1]).exists()):
             summary["voices_reused"] += 1
+            done += 1
         else:
-            progress(int(100 * done / total), f"Synthesizing Bangla voice for scene {sc['n']}/{len(scenes)}")
-            out = storage.project_dir("audio", project_id) / f"scene_{sc['n']:02d}_{uuid.uuid4().hex[:8]}.wav"
-            t_item = time.perf_counter()
-            try:
-                res = tts.synthesize(sc["narration"], out, rt.tts_speed)
-            except TTSError as exc:
-                raise MediaError(f"Voice generation failed for scene {sc['n']}: {exc}", code="tts_failed") from exc
-            timing["voice_s"] = _elapsed(t_item, 2)
-            if res.duration < 0.3:
-                raise MediaError(f"Voice for scene {sc['n']} is too short ({res.duration:.2f}s)", code="tts_invalid")
-            if res.duration > sc["duration"] * 1.25:
-                summary["warnings"].append(
-                    f"Scene {sc['n']}: narration audio {res.duration:.1f}s exceeds the {sc['duration']:g}s slot; "
-                    "it will be sped up (max 1.25x) and the scene may be extended.")
-            with session_scope() as db:
-                db.execute(update(VoiceAsset).where(VoiceAsset.scene_id == sc["id"]).values(is_active=False))
-                db.add(VoiceAsset(project_id=project_id, scene_id=sc["id"], engine=st.name, voice=res.voice,
-                                  speed=rt.tts_speed, status=AssetStatus.READY.value,
-                                  relative_path=storage.to_relative(res.path), duration_seconds=res.duration,
-                                  sample_rate=res.sample_rate, text_sha256=thash))
-            summary["voices_generated"] += 1
-        done += 1
+            jobs.append((sc, thash))
 
-    timings = {"images_s": round(sum(t["image_s"] or 0.0 for t in scene_timings), 2),
-               "voices_s": round(sum(t["voice_s"] or 0.0 for t in scene_timings), 2), "scenes": scene_timings}
+    # The rest is synthesized by a thread pool bounded by the engine's concurrency (network-bound engines such
+    # as Gemini allow > 1; TTS_MAX_CONCURRENCY overrides it). Workers write their own VoiceAsset rows; counters,
+    # warnings and progress are updated only here, in this thread, as results arrive. On the first failure no
+    # new scene is started, running ones finish (their voices are kept, so Retry reuses them) and the error of
+    # the lowest failed scene number is raised.
+    summary["voice_concurrency"] = effective_concurrency(tts)
+    t_voices = time.perf_counter()
+    if jobs:
+        workers = min(summary["voice_concurrency"], len(jobs))
+        progress(int(100 * done / total),
+                 f"Synthesizing Bangla voice for {len(jobs)} scene(s), {workers} at a time")
+        audio_dir = storage.project_dir("audio", project_id)
+        warnings: dict[int, str] = {}
+        failures: dict[int, Exception] = {}
+        with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="tts") as pool:
+            futures = {pool.submit(_synthesize_scene_voice, tts, st.name, rt.tts_speed, project_id, audio_dir,
+                                   sc, thash): sc["n"] for sc, thash in jobs}
+            for future in as_completed(futures):
+                n = futures[future]
+                if future.cancelled():
+                    continue
+                try:
+                    voice_s, warning = future.result()
+                except Exception as exc:  # noqa: BLE001 - kept and re-raised below (lowest failed scene wins)
+                    if not failures:
+                        for pending in futures:
+                            pending.cancel()  # only not-yet-started scenes are cancelled
+                    failures[n] = exc
+                    continue
+                scene_timings[n]["voice_s"] = voice_s
+                if warning:
+                    warnings[n] = warning
+                summary["voices_generated"] += 1
+                done += 1
+                progress(int(100 * done / total),
+                         f"Bangla voice ready for scene {n} ({summary['voices_generated']}/{len(jobs)})")
+        if failures:
+            if len(failures) > 1:
+                logger.warning("Voice generation failed for scenes %s", sorted(failures))
+            raise failures[min(failures)]
+        summary["warnings"].extend(warnings[n] for n in sorted(warnings))
+    voices_wall = _elapsed(t_voices, 2) if jobs else 0.0
+
+    timings = {"images_s": round(sum(t["image_s"] or 0.0 for t in scene_timings.values()), 2),
+               "voices_s": voices_wall,  # wall-clock: scenes may be voiced in parallel
+               "scenes": [scene_timings[sc["n"]] for sc in ordered]}
     with session_scope() as db:
         project = load_project(db, project_id)
         project.status = ProjectStatus.MEDIA_READY.value
