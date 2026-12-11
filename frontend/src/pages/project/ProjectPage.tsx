@@ -56,7 +56,7 @@ export default function ProjectPage() {
   const { data: project, error, loading, reload, setData } = useAsync(() => api.getProject(projectId), [projectId])
 
   const onTick = useCallback((s: ProjectStatusOut) => setData((prev) => mergeStatus(prev, s)), [setData])
-  useProjectPolling(projectId, project?.status, onTick, () => void reload())
+  useProjectPolling(projectId, project?.status, onTick, () => void reload(), 2500, project?.story?.social_copy?.pending ?? false)
 
   if (!TABS.some((t) => t.key === tab)) return <Navigate to={`/projects/${projectId}`} replace />
   if (loading && !project) return <PageSkeleton />

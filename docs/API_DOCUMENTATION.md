@@ -66,10 +66,10 @@ Settings (`PUT /settings`, admin) select the text AI with `llm_provider` (`ollam
 |---|---|---|---|---|
 | POST | `/projects` | editor | – | Create a brief. `language` must be `"bn"`; `duration_seconds` 30–90 (default 60) |
 | GET | `/projects?status=&q=&page=&page_size=` | viewer | – | List with search and pagination |
-| GET | `/projects/{id}` | viewer | – | Full detail: story, 7 scenes with media URLs, approvals, renders, media progress, `available_actions` |
+| GET | `/projects/{id}` | viewer | – | Full detail: story (with its Facebook post copy, `story.social_copy`), 7 scenes with media URLs, approvals, renders, media progress, `available_actions` |
 | PATCH | `/projects/{id}` | editor | draft, rejected | Edit the brief |
 | POST | `/projects/{id}/duplicate?include_story=true` | editor | – | Copy the project. With a story, the copy waits for its own approval |
-| GET | `/projects/{id}/status` | viewer | – | Lightweight poll: status, progress, workflow node, media counts, latest render, actions |
+| GET | `/projects/{id}/status` | viewer | – | Lightweight poll: status, progress, workflow node, media counts, latest render, actions, `social_copy_pending` |
 | GET | `/projects/{id}/history` | viewer | – | Story versions, AI generation logs, audit trail, approvals. Audit entries of pipeline steps carry `duration_s` |
 | GET | `/projects/{id}/timings` | viewer | – | Seconds spent in the most recent run of each pipeline step: `{steps: [{step, label, duration_s, at, details}], total_s}` in pipeline order (`story`, `scenes`, `story_qa`, `media`, `render`, `video_qa`). Steps not run yet are omitted. `details.timings` holds sub-timings: `scene_director_s` / `narration_fitter_s`; `images_s` / `voices_s` (wall-clock of the voice phase; scenes may be voiced in parallel, so it can be less than the sum of per-scene values) and per-scene `image_s` / `voice_s` (`null` = reused); `media.generated` details also carry `voice_concurrency`; `narration_s` / `clips_s` (wall-clock of the clip stage; clips may be encoded in parallel) / `compose_s` and per-scene `clip_s`; `render.completed` details also carry `clip_workers` |
 
@@ -86,6 +86,25 @@ Settings (`PUT /settings`, admin) select the text AI with `llm_provider` (`ollam
 | POST | `/projects/{id}/render` | media_ready, completed, failed (+ all media ready) | Body `{"quality": "preview"\|"final"\|null}`. Renders, then validates |
 | POST | `/projects/{id}/retry` | failed | Resumes from the last checkpoint, or picks the right recovery step |
 | POST | `/projects/{id}/reopen` | failed / media_ready / completed, current story approved | Copies the approved story into a new version (scenes, QA report, and active images/voices are carried over) and sets `awaiting_approval`. The approved version is kept. The new version must be approved again; only edited narration is re-voiced |
+| POST | `/projects/{id}/social-copy` | any, once the current story is approved | Writes the Facebook post copy for the Reel (see below). Editor role and the AI rate limit. Side work: the project status is never changed |
+
+### Facebook post copy
+
+`POST /projects/{id}/social-copy` returns **202** `JobAccepted` (its `status` is the unchanged project status). It is refused with **409** `invalid_state` when the current story version has no approval (draft, awaiting approval, after *Edit & re-approve*) or when a copy is already being written. It is accepted while media or a render is running; `available_actions` lists `social_copy` only when the project is idle (`media_ready`, `completed`, `failed`) and no copy job is pending.
+
+The result is stored on the story version and returned in `GET /projects/{id}` as `story.social_copy`:
+
+```json
+{"title": "মায়ের না-পাঠানো চিঠি",
+ "caption": "একটি চিঠি, যা মা কখনো পাঠাননি।\nপ্রবাসে থাকা রাহাত জানত না…\nআপনার মায়ের সাথে শেষ কবে মন খুলে কথা বলেছেন? কমেন্টে লিখুন।",
+ "hashtags": ["#মায়েরভালোবাসা", "#বাংলাগল্প", "#BanglaStory", "#reels", "#MotherLove"],
+ "generated_at": "2026-12-12T10:00:00+00:00", "model": "gemini-flash-latest", "error": null, "pending": false}
+```
+
+- `title`: Bangla, at most 80 characters. `caption`: Bangla, 2–5 lines separated by `\n` (hook first, gentle call to action last), no hashtags, at most 600 characters. `hashtags`: 5–12, each `#` + one word without spaces, at least one Bangla and one English tag.
+- `pending` is `true` while the job is queued or running; the previous copy, if any, is still returned. `GET /status` carries the same flag as `social_copy_pending`, so a client can poll it and reload the detail when it turns `false`.
+- If the AI call fails, only `error` and `generated_at` are set; the project status, its video and `status_message` are untouched. The call (success or error) is logged in `ai_generation_logs` (agent `social_copy`), and the audit trail gets `social_copy.generated` (with `duration_s`) or `social_copy.failed`.
+- `social_copy` is `null` until the first generation. A new story version (revision, *Edit & re-approve*) starts without one.
 
 ### Human edits (only while `awaiting_approval`)
 | Method | Path | Description |

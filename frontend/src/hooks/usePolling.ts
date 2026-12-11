@@ -10,9 +10,10 @@ export function isRunning(status: ProjectStatus | undefined | null): boolean {
 }
 
 /**
- * Polls GET /projects/{id}/status every `intervalMs` while the project is running.
+ * Polls GET /projects/{id}/status every `intervalMs` while the project is running, or while side work
+ * that does not change the project status (Facebook post copy) is pending.
  * `onTick` receives every status payload (for live progress); `onStatusChange` fires when
- * the status value changes so the caller can refetch the full detail.
+ * the status value or the side-work flag changes so the caller can refetch the full detail.
  */
 export function useProjectPolling(
   projectId: string | undefined,
@@ -20,6 +21,7 @@ export function useProjectPolling(
   onTick: (s: ProjectStatusOut) => void,
   onStatusChange: () => void,
   intervalMs = 2500,
+  socialCopyPending = false,
 ): void {
   const tickRef = useRef(onTick)
   const changeRef = useRef(onStatusChange)
@@ -27,7 +29,7 @@ export function useProjectPolling(
   changeRef.current = onStatusChange
 
   useEffect(() => {
-    if (!projectId || !isRunning(status)) return
+    if (!projectId || (!isRunning(status) && !socialCopyPending)) return
     let cancelled = false
     let timer: number | undefined
     const last = status
@@ -37,7 +39,7 @@ export function useProjectPolling(
         const s = await api.projectStatus(projectId)
         if (cancelled) return
         tickRef.current(s)
-        if (s.status !== last) {
+        if (s.status !== last || s.social_copy_pending !== socialCopyPending) {
           changeRef.current()
           return // effect re-runs with the new status
         }
@@ -51,5 +53,5 @@ export function useProjectPolling(
       cancelled = true
       if (timer) window.clearTimeout(timer)
     }
-  }, [projectId, status, intervalMs])
+  }, [projectId, status, intervalMs, socialCopyPending])
 }

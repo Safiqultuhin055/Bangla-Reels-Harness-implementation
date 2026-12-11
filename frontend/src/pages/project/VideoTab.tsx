@@ -1,10 +1,163 @@
-import { Download, Film, Subtitles } from 'lucide-react'
-import { useState } from 'react'
-import { Banner, ButtonLink, Card, EmptyState, KeyValue, PassFail } from '../../components/ui'
-import { mediaUrl } from '../../services/api'
+import { Check, Copy, Download, Film, RefreshCw, Sparkles, Subtitles } from 'lucide-react'
+import { useRef, useState, type ReactNode, type RefObject } from 'react'
+import { Banner, Button, ButtonLink, Card, EmptyState, ErrorBanner, KeyValue, PassFail, Spinner } from '../../components/ui'
+import { useAction } from '../../hooks/useAsync'
+import { useAuth } from '../../hooks/useAuth'
+import { isRunning } from '../../hooks/usePolling'
+import { api, mediaUrl } from '../../services/api'
 import type { RenderOut } from '../../types/api'
 import { formatBytes, formatDate, formatSeconds, humanize } from '../../utils/format'
 import type { TabProps } from './ProjectPage'
+
+/**
+ * Clipboard API first (it needs a secure context: https or localhost). Otherwise the legacy copy command on a
+ * hidden, selected textarea. Returns false when neither worked.
+ */
+async function copyText(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text)
+      return true
+    }
+  } catch {
+    /* permission denied - try the fallback */
+  }
+  const area = document.createElement('textarea')
+  area.value = text
+  area.setAttribute('readonly', '')
+  area.style.position = 'fixed'
+  area.style.opacity = '0'
+  document.body.appendChild(area)
+  area.select()
+  let ok = false
+  try {
+    ok = document.execCommand('copy')
+  } catch {
+    ok = false
+  }
+  area.remove()
+  return ok
+}
+
+/** Copies `text`; when copying is impossible it selects the text of `target` so the user can press Ctrl+C. */
+function CopyButton({ text, target, label = 'Copy' }: { text: string; target: RefObject<HTMLElement | null>; label?: string }) {
+  const [state, setState] = useState<'idle' | 'copied' | 'manual'>('idle')
+  const onClick = async () => {
+    const ok = await copyText(text)
+    if (!ok && target.current) {
+      const range = document.createRange()
+      range.selectNodeContents(target.current)
+      const selection = window.getSelection()
+      selection?.removeAllRanges()
+      selection?.addRange(range)
+    }
+    setState(ok ? 'copied' : 'manual')
+    window.setTimeout(() => setState('idle'), 2500)
+  }
+  return (
+    <Button
+      size="sm"
+      variant="ghost"
+      icon={state === 'copied' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+      onClick={() => void onClick()}
+    >
+      {state === 'copied' ? 'Copied' : state === 'manual' ? 'Selected - press Ctrl+C' : label}
+    </Button>
+  )
+}
+
+function CopyField({ label, text, children }: { label: string; text: string; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null)
+  return (
+    <div>
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="label">{label}</h3>
+        <CopyButton text={text} target={ref} />
+      </div>
+      <div ref={ref} className="bn min-w-0 break-words text-sm text-slate-800 dark:text-slate-100">
+        {children}
+      </div>
+    </div>
+  )
+}
+
+/** Facebook post copy for the approved story: generate / regenerate, then copy each part. */
+function SocialCopyCard({ project, reload }: TabProps) {
+  const { hasRole } = useAuth()
+  const action = useAction()
+  const postRef = useRef<HTMLDivElement>(null)
+  const copy = project.story?.social_copy ?? null
+  const pending = !!copy?.pending
+  const canEdit = hasRole('editor')
+  const allowed = project.available_actions.includes('social_copy')
+  const title = copy?.title ?? ''
+  const caption = copy?.caption ?? ''
+  const hashtags = (copy?.hashtags ?? []).join(' ')
+  const hasCopy = !!title && !!caption
+
+  const generate = async () => {
+    const res = await action.run('social', () => api.generateSocialCopy(project.id))
+    if (res !== undefined) await reload()
+  }
+
+  return (
+    <Card
+      title="Facebook post"
+      actions={
+        canEdit && (
+          <Button
+            size="sm"
+            variant={hasCopy ? 'secondary' : 'primary'}
+            icon={hasCopy ? <RefreshCw className="h-4 w-4" /> : <Sparkles className="h-4 w-4" />}
+            loading={pending || action.busy === 'social'}
+            disabled={!allowed}
+            onClick={() => void generate()}
+          >
+            {pending ? 'Writing…' : hasCopy ? 'Regenerate' : 'Generate'}
+          </Button>
+        )
+      }
+    >
+      <div className="space-y-4">
+        <ErrorBanner error={action.error} onClose={() => action.setError(null)} />
+        {pending && <Spinner label="Writing the Bangla title, caption and hashtags…" />}
+        {!pending && copy?.error && <Banner kind="error">The post could not be written: {copy.error}</Banner>}
+        {canEdit && !allowed && !pending && isRunning(project.status) && (
+          <p className="text-xs text-slate-500">Available when the running job has finished.</p>
+        )}
+        {hasCopy ? (
+          <>
+            <CopyField label="Title" text={title}>
+              {title}
+            </CopyField>
+            <div ref={postRef} className="space-y-4">
+              <CopyField label="Caption" text={caption}>
+                <p className="whitespace-pre-line">{caption}</p>
+              </CopyField>
+              <CopyField label="Hashtags" text={hashtags}>
+                <p className="text-brand-700 dark:text-brand-200">{hashtags}</p>
+              </CopyField>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+              <span className="text-xs text-slate-500">
+                {copy?.model ?? 'AI'} · {formatDate(copy?.generated_at)}
+              </span>
+              <CopyButton text={`${caption}\n\n${hashtags}`} target={postRef} label="Copy all" />
+            </div>
+          </>
+        ) : (
+          !pending &&
+          !copy?.error && (
+            <p className="text-sm text-slate-500 dark:text-slate-400">
+              Write a Bangla title, a short caption that ends with a gentle call to action, and 5–12 Bangla and English hashtags
+              for posting this Reel on Facebook. Uses the active text AI; the project status is not affected.
+            </p>
+          )
+        )}
+      </div>
+    </Card>
+  )
+}
 
 function RenderDetails({ render }: { render: RenderOut }) {
   const video = mediaUrl(render.video_url)
@@ -72,17 +225,21 @@ function RenderDetails({ render }: { render: RenderOut }) {
   )
 }
 
-export default function VideoTab({ project }: TabProps) {
+export default function VideoTab({ project, reload }: TabProps) {
   const playable = project.renders.filter((r) => r.validation_report !== null)
   const defaultRender = playable.find((r) => r.status === 'completed') ?? playable[0]
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const selected = playable.find((r) => r.id === selectedId) ?? defaultRender
+  const social = project.approved ? <SocialCopyCard project={project} reload={reload} /> : null
 
   if (!selected) {
     return (
-      <EmptyState icon={<Film className="h-10 w-10" />} title="No video yet">
-        After approval, media production and rendering create a 9:16 MP4. Validated videos appear here.
-      </EmptyState>
+      <div className="space-y-6">
+        <EmptyState icon={<Film className="h-10 w-10" />} title="No video yet">
+          After approval, media production and rendering create a 9:16 MP4. Validated videos appear here.
+        </EmptyState>
+        {social}
+      </div>
     )
   }
 
@@ -91,6 +248,7 @@ export default function VideoTab({ project }: TabProps) {
       <Card title="Video preview">
         <RenderDetails render={selected} />
       </Card>
+      {social}
       {project.renders.length > 1 && (
         <Card title="Render history">
           <div className="overflow-x-auto">

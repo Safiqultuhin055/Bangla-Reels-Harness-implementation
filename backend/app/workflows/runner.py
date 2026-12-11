@@ -6,6 +6,7 @@ import logging
 import threading
 import uuid
 from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import Any
 
 from langgraph.types import Command
@@ -14,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import AppError, InvalidStateError
 from app.database.session import session_scope
-from app.models import Project, VideoRender, WorkflowCheckpoint
+from app.models import Project, StoryDraft, VideoRender, WorkflowCheckpoint
 from app.models.enums import RUNNING_STATUSES, ProjectStatus, RenderStatus, WorkflowStatus
 from app.services import audit, pipeline
 from app.services.llm.ollama_client import LLMError
@@ -188,6 +189,20 @@ def run_qa_only(project_id: uuid.UUID, draft_id: uuid.UUID, actor_id: uuid.UUID 
     pipeline.set_state(project_id, ProjectStatus.AWAITING_APPROVAL, "Quality check finished; awaiting approval", 100)
 
 
+def run_social_copy(project_id: uuid.UUID, draft_id: uuid.UUID, actor_id: uuid.UUID | None) -> None:
+    """Side work (Facebook post copy) in a job slot. Unlike run_job, a failure never reaches _mark_failed: the
+    project's status and its video are untouched; the error is stored on the draft for the UI instead."""
+    with _job_slots:
+        try:
+            pipeline.step_social_copy(project_id, draft_id, actor_id=actor_id)
+        except Exception as exc:  # every outcome must land on the draft, or the UI would wait for nothing
+            if isinstance(exc, LLMError | AppError):
+                logger.warning("Social copy for project %s failed: %s", project_id, exc.message)
+            else:
+                logger.exception("Social copy for project %s failed", project_id)
+            pipeline.store_social_copy_error(project_id, draft_id, friendly_error(exc), actor_id=actor_id)
+
+
 def run_media_and_render(project_id: uuid.UUID, actor_id: uuid.UUID | None, quality: str | None = None,
                          regenerate_images: bool = False, regenerate_voice: bool = False) -> None:
     pipeline.step_media_production(project_id, actor_id=actor_id, regenerate_images=regenerate_images,
@@ -213,4 +228,10 @@ def recover_interrupted_jobs() -> int:
                                                                      RenderStatus.VALIDATING.value,
                                                                      RenderStatus.QUEUED.value]))
                    .values(status=RenderStatus.FAILED.value, error="Interrupted by server restart"))
+        # Side work (Facebook post copy) has no project status: drop its pending marker so the UI stops waiting.
+        key = pipeline.SOCIAL_COPY_PENDING_KEY
+        for draft in db.execute(select(StoryDraft).where(StoryDraft.social_copy.has_key(key))).scalars():
+            kept = {k: v for k, v in draft.social_copy.items() if k != key}
+            draft.social_copy = kept or {"error": "The server restarted while the post was being written. "
+                                                  "Generate it again.", "generated_at": datetime.now(UTC).isoformat()}
         return len(stuck)

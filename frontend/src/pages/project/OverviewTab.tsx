@@ -5,6 +5,7 @@ import {
   Film,
   Image,
   Loader2,
+  Megaphone,
   Music,
   Pencil,
   PencilLine,
@@ -310,6 +311,11 @@ export default function OverviewTab({ project, reload }: TabProps) {
             {acts.has('download') && (
               <Button variant="secondary" icon={<Download className="h-4 w-4" />} onClick={() => go('video')}>
                 Watch &amp; download
+              </Button>
+            )}
+            {acts.has('social_copy') && (
+              <Button variant="secondary" icon={<Megaphone className="h-4 w-4" />} onClick={() => go('video')}>
+                Facebook post
               </Button>
             )}
             {acts.has('edit_project') && (

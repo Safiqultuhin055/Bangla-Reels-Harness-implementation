@@ -41,6 +41,7 @@ A one-page visual overview is in [docs/TECHNICAL_INFOGRAPHIC.html](docs/TECHNICA
 - **Switchable engines.** Text AI (Gemini, Ollama Cloud, local Ollama) and voice (Meta MMS, Gemini TTS, espeak-ng, Piper) are runtime settings stored in the database. Switching needs no restart.
 - **Recoverable by design.** Failed jobs keep their completed work. *Retry* resumes from the last checkpoint. *Edit & re-approve* reopens an approved story as a new version when a finished video fails QA for content reasons.
 - **Auditable.** Approvals, edits and every AI call (agent, model, attempts, tokens, latency, error) are stored in PostgreSQL.
+- **Facebook post copy.** After approval, one click writes a Bangla title, a short caption that ends with a gentle call to action, and 5–12 Bangla and English hashtags, each with a Copy button. It runs on the side and never changes the project's status.
 - **No silent substitution.** If the configured voice is unavailable the job fails with a clear message. It never switches voice on its own. Placeholder images are always labelled and counted.
 
 ## Tech stack
@@ -130,6 +131,7 @@ Most model, voice, render and subtitle options can also be changed at runtime in
 6. **Optional media.** Upload an image per scene and a music track you have the rights to.
 7. **Wait for the render.** Media, FFmpeg and Video QA run automatically. The project becomes `completed`. The Overview tab's **Time breakdown** shows how long each step took (per-scene image/voice and render stages included).
 8. **Download** the MP4 from the Video tab.
+9. **Facebook post.** In the Video tab's *Facebook post* card, click *Generate* (or *Regenerate*). Copy the title, caption and hashtags one by one, or *Copy all* (caption, a blank line, then the hashtags), and paste them into Facebook.
 
 If Video QA fails because of the content (for example a narration longer than its scene), the error names the scenes involved. Use **Edit & re-approve**, shorten them and approve again.
 
@@ -215,7 +217,7 @@ The last full run passed **112 tests** (2 live tests are opt-in). Tests pin thei
 - **Subtitles.** Captions are timed proportionally within each scene's measured speech. Whisper forced alignment is not used.
 - **Music.** Only user-provided audio is mixed. You are responsible for having the rights.
 - **Scale.** Jobs run in a single process (FastAPI background tasks, two slots) with an in-memory rate limiter. Run one uvicorn worker. A dedicated queue is advisable for multi-user deployments.
-- **Publishing.** Posting to Facebook is not implemented.
+- **Publishing.** Posting to Facebook is not implemented. The app writes the post text; you paste it yourself.
 - **Platform.** Developed and tested on Windows 11. The setup scripts are PowerShell only.
 
 ## Security
@@ -231,7 +233,7 @@ To report a vulnerability, see [SECURITY.md](SECURITY.md).
 Ideas, not commitments:
 
 - Background music chosen automatically by mood (licensed library)
-- Facebook caption and hashtag suggestions, and posting behind its own approval gate
+- Posting to Facebook behind its own approval gate (the caption and hashtags are already generated)
 - Gemini image generation once billing is enabled on the key
 - Predicted video duration shown in the UI before approval
 - Dedicated job worker for multi-user deployments

@@ -19,7 +19,7 @@ import threading
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from sqlalchemy import func, select, update
@@ -27,6 +27,7 @@ from sqlalchemy.orm import Session
 
 from app.agents.narration_fitter import NarrationFitterAgent
 from app.agents.scene_director import SceneDirectorAgent
+from app.agents.social_copy import SocialCopyAgent
 from app.agents.story_generator import StoryBrief, StoryGeneratorAgent
 from app.agents.story_qa import StoryQAAgent
 from app.agents.video_qa import FinalVideoQAAgent, VideoExpectations
@@ -735,8 +736,84 @@ def render_and_validate(project_id: uuid.UUID, quality: str | None = None, actor
     return {"render_id": str(render_id), "passed": report["passed"]}
 
 
+# --------------------------------------------------------------------------- side work: Facebook post copy
+# Optional, after approval. Unlike the steps above it never changes project.status: the result (or the error)
+# is stored on the draft (story_drafts.social_copy); runner.run_social_copy stores errors.
+SOCIAL_COPY_PENDING_KEY = "pending_since"
+# A marker older than this is ignored, so a job lost without cleanup never blocks the button for good
+# (startup recovery also clears markers). Generous: the job may first wait for a slot behind a render.
+SOCIAL_COPY_PENDING_TIMEOUT = timedelta(minutes=15)
+
+
+def social_copy_pending(stored: dict | None, now: datetime | None = None) -> bool:
+    """True while a social-copy job for the draft is queued or running."""
+    since = (stored or {}).get(SOCIAL_COPY_PENDING_KEY)
+    try:
+        started = datetime.fromisoformat(since) if isinstance(since, str) else None
+    except ValueError:
+        started = None
+    if started is None:
+        return False
+    if started.tzinfo is None:
+        started = started.replace(tzinfo=UTC)
+    return (now or datetime.now(UTC)) - started < SOCIAL_COPY_PENDING_TIMEOUT
+
+
+def mark_social_copy_pending(draft: StoryDraft) -> None:
+    """Called in the request's transaction. The previous copy stays visible until the new result replaces it."""
+    draft.social_copy = {**(draft.social_copy or {}), SOCIAL_COPY_PENDING_KEY: datetime.now(UTC).isoformat()}
+
+
+def step_social_copy(project_id: uuid.UUID, draft_id: uuid.UUID, *, actor_id: uuid.UUID | None = None) -> dict:
+    """Write the Facebook post copy (title, caption, hashtags) for the approved current draft.
+
+    Raises on failure (runner.run_social_copy stores the error on the draft); never touches project.status."""
+    t0 = time.perf_counter()
+    with session_scope() as db:
+        project = load_project(db, project_id)
+        if project.current_story_id != draft_id or not has_approval(db, project):
+            raise InvalidStateError("Facebook post copy can only be written for the approved current story")
+        draft = current_draft(db, project)
+        rt = load_runtime_settings(db)
+        story, scenes = story_dict(draft), scene_dicts(draft)
+
+    agent = SocialCopyAgent(_llm(rt), temperature=rt.llm_temperature)
+    try:
+        result = agent.run(story, scenes)
+    except LLMError as exc:
+        with session_scope() as db:
+            _log_ai(db, project_id, draft_id, agent.name, rt.llm_model, error=exc)
+        raise
+
+    copy = {**result.data.model_dump(), "generated_at": datetime.now(UTC).isoformat(),
+            "model": result.model or rt.llm_model}
+    with session_scope() as db:
+        draft = db.get(StoryDraft, draft_id)
+        if draft is None:
+            raise NotFoundError("Story draft not found")
+        draft.social_copy = copy  # replaces the pending marker and any earlier copy or error
+        _log_ai(db, project_id, draft_id, agent.name, rt.llm_model, result=result)
+        duration = _elapsed(t0)
+        audit.record(db, "social_copy.generated", f"Facebook post copy written for story v{draft.version}",
+                     project_id=project_id, actor_id=actor_id,
+                     details={"duration_s": duration, "hashtags": len(copy["hashtags"])})
+    _log_timing("social_copy", project_id, duration)
+    return copy
+
+
+def store_social_copy_error(project_id: uuid.UUID, draft_id: uuid.UUID, message: str, *,
+                            actor_id: uuid.UUID | None = None) -> None:
+    with session_scope() as db:
+        draft = db.get(StoryDraft, draft_id)
+        if draft is not None:
+            draft.social_copy = {"error": message[:2000], "generated_at": datetime.now(UTC).isoformat()}
+        audit.record(db, "social_copy.failed", f"Facebook post copy failed: {message[:400]}",
+                     project_id=project_id, actor_id=actor_id)
+
+
 __all__ = [
-    "TIMED_STEPS", "MediaError", "PipelineError", "RenderQuality", "current_draft", "has_approval", "load_project",
-    "render_and_validate", "scene_dicts", "set_state", "step_clone_draft", "step_direct_scenes",
-    "step_generate_story", "step_media_production", "step_render", "step_story_qa", "step_video_qa", "story_dict",
+    "SOCIAL_COPY_PENDING_KEY", "TIMED_STEPS", "MediaError", "PipelineError", "RenderQuality", "current_draft",
+    "has_approval", "load_project", "mark_social_copy_pending", "render_and_validate", "scene_dicts", "set_state",
+    "social_copy_pending", "step_clone_draft", "step_direct_scenes", "step_generate_story", "step_media_production",
+    "step_render", "step_social_copy", "step_story_qa", "step_video_qa", "store_social_copy_error", "story_dict",
 ]

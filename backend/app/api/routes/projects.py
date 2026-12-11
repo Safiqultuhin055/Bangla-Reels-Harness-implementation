@@ -374,6 +374,26 @@ def retry(project_id: uuid.UUID, background: BackgroundTasks, db: Session = Depe
     return _accepted(project.id, project.status, project.status_message)
 
 
+# --------------------------------------------------------------------------- side work: Facebook post copy
+@router.post("/{project_id}/social-copy", response_model=JobAccepted, status_code=202)
+def generate_social_copy(project_id: uuid.UUID, background: BackgroundTasks, db: Session = Depends(get_db),
+                         user: User = Depends(ai_rate_limit)):
+    """Bangla title, caption and hashtags for the Facebook post of the approved story (story.social_copy).
+
+    Side work: project.status is never changed, also not when the LLM fails (the error is stored on the draft),
+    so it is accepted in any state once the current story is approved, even while media or a render runs."""
+    project = get_project_for_user(project_id, db, user, lock=True)
+    if not pipeline.has_approval(db, project):
+        raise InvalidStateError("Facebook post copy can be written only after the current story is approved")
+    draft = pipeline.current_draft(db, project)
+    if pipeline.social_copy_pending(draft.social_copy):
+        raise InvalidStateError("Facebook post copy is already being written")
+    pipeline.mark_social_copy_pending(draft)
+    db.commit()
+    background.add_task(runner.run_social_copy, project.id, draft.id, user.id)
+    return _accepted(project.id, project.status, "Facebook post copy generation started")
+
+
 # --------------------------------------------------------------------------- uploads
 @router.post("/{project_id}/scenes/{scene_id}/image", response_model=SceneOut, status_code=201)
 async def upload_scene_image(project_id: uuid.UUID, scene_id: uuid.UUID, file: UploadFile = File(...),

@@ -8,7 +8,13 @@ import time
 import wave
 from pathlib import Path
 
-from app.schemas.ai_outputs import NarrationFixOutput, QAReviewOutput, StoryboardOutput, StoryOutput
+from app.schemas.ai_outputs import (
+    NarrationFixOutput,
+    QAReviewOutput,
+    SocialCopyOutput,
+    StoryboardOutput,
+    StoryOutput,
+)
 from app.services import ffmpeg
 from app.services.bangla import word_count
 from app.services.llm.ollama_client import LLMError, LLMResult, StructuredResult
@@ -100,17 +106,29 @@ BAD_QA = {
     "summary": "Needs a stronger hook.",
 }
 
+# Facebook post copy. The last hashtag repeats "#BanglaStory" in another case: the validator drops it (6 remain).
+SOCIAL_COPY = {
+    "title": "মায়ের না-পাঠানো চিঠি",
+    "caption": "একটি চিঠি, যা মা কখনো পাঠাননি।\n"
+               "প্রবাসে থাকা রাহাত জানত না, মা তার জন্য কী জমিয়ে রেখেছিলেন।\n"
+               "আপনার মায়ের সাথে শেষ কবে মন খুলে কথা বলেছেন? কমেন্টে লিখুন, আর প্রিয়জনের সাথে শেয়ার করুন।",
+    "hashtags": ["#মায়েরভালোবাসা", "#প্রবাসজীবন", "#বাংলাগল্প", "#BanglaStory", "#reels", "#MotherLove",
+                 "#banglastory"],
+}
+
 
 class FakeLLM:
     """Returns canned, validator-passing outputs and records every call."""
 
     def __init__(self, *, qa_fail_times: int = 0, fail_story_with: LLMError | None = None,
-                 long_scenes: tuple[int, ...] = (), fix_narration: bool = True):
+                 long_scenes: tuple[int, ...] = (), fix_narration: bool = True,
+                 fail_social_with: LLMError | None = None):
         self.calls: list[tuple[str, list[dict]]] = []
         self.long_scenes = long_scenes
         self.fix_narration = fix_narration
         self.qa_fail_times = qa_fail_times
         self.fail_story_with = fail_story_with
+        self.fail_social_with = fail_social_with
         self.model = "fake-model"
 
     def generate_structured(self, messages, schema, *, temperature=0.7, max_tokens=6000, max_attempts=3):
@@ -127,6 +145,10 @@ class FakeLLM:
         elif schema is QAReviewOutput:
             qa_calls = sum(1 for name, _ in self.calls if name == "QAReviewOutput")
             payload = BAD_QA if qa_calls <= self.qa_fail_times else GOOD_QA
+        elif schema is SocialCopyOutput:
+            if self.fail_social_with is not None:
+                raise self.fail_social_with
+            payload = SOCIAL_COPY
         else:  # pragma: no cover
             raise AssertionError(f"unexpected schema {schema}")
         raw = json.dumps(payload, ensure_ascii=False)

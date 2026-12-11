@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import re
+import unicodedata
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.services.bangla import bengali_ratio, normalize
+from app.services.bangla import bengali_ratio, normalize, split_sentences
 from app.services.timing import SCENE_COUNT
 
 
@@ -133,3 +135,91 @@ class QAReviewOutput(_Lenient):
     safety_notes: str = ""
     issues: list[QAIssue] = Field(default_factory=list)
     summary: str = ""
+
+
+SOCIAL_TITLE_MAX = 80
+SOCIAL_CAPTION_MAX = 600
+SOCIAL_CAPTION_LINES = (2, 5)
+SOCIAL_HASHTAGS = (5, 12)
+SOCIAL_HASHTAG_MAX = 40  # characters after the "#"
+
+
+def clean_hashtag(raw: str) -> str:
+    """'# মায়ের ভালোবাসা!' -> '#মায়েরভালোবাসা'. Keeps letters, combining marks (Bangla vowel signs), digits, '_'
+    and ZWNJ/ZWJ; spaces and punctuation are dropped because they end a Facebook hashtag. '' if nothing is left."""
+    body = "".join(ch for ch in unicodedata.normalize("NFC", raw or "")
+                   if ch in "_‌‍" or unicodedata.category(ch)[0] in "LMN")
+    return f"#{body}" if body else ""
+
+
+class SocialCopyOutput(_Lenient):
+    """Facebook post copy for an approved Reel.
+
+    Content problems are rejected (and fed back to the model): a non-Bangla or too long title / caption, hashtags
+    in the caption, fewer than 2 or more than 5 caption lines, fewer than 5 distinct hashtags, no Bangla or no
+    English hashtag, a hashtag longer than 40 characters. Cosmetic hashtag problems are normalised instead: a
+    missing '#' is added, spaces and punctuation inside a tag are removed, case-insensitive duplicates are dropped
+    (the first spelling is kept) and tags beyond the 12th are cut off.
+    """
+
+    title: str
+    caption: str
+    hashtags: list[str]
+
+    @field_validator("title")
+    @classmethod
+    def _title(cls, v: str) -> str:
+        v = _require_bangla(v, "title")
+        if "#" in v:
+            raise ValueError("title must not contain hashtags")
+        if len(v) > SOCIAL_TITLE_MAX:
+            raise ValueError(f"title must be at most {SOCIAL_TITLE_MAX} characters, got {len(v)}")
+        return v
+
+    @field_validator("caption")
+    @classmethod
+    def _caption(cls, v: str) -> str:
+        lines = [line for line in (normalize(x) for x in v.splitlines()) if line]
+        if len(lines) == 1:  # one paragraph: one line per sentence
+            lines = split_sentences(lines[0])
+        text = "\n".join(lines)
+        if "#" in text:
+            raise ValueError("caption must not contain hashtags; put them only in the hashtags list")
+        lo, hi = SOCIAL_CAPTION_LINES
+        if not lo <= len(lines) <= hi:
+            raise ValueError(f"caption must have {lo}-{hi} short lines separated by \\n, got {len(lines)}")
+        _require_bangla(text, "caption", threshold=0.7)
+        if len(text) > SOCIAL_CAPTION_MAX:
+            raise ValueError(f"caption must be at most {SOCIAL_CAPTION_MAX} characters, got {len(text)}")
+        return text
+
+    @field_validator("hashtags", mode="before")
+    @classmethod
+    def _hashtag_list(cls, v: object) -> object:
+        if isinstance(v, str):  # "#a #b #c" or "a, b, c" instead of a list
+            v = [p for p in re.split(r"#|,|\n", v) if p.strip()]
+        return v
+
+    @field_validator("hashtags")
+    @classmethod
+    def _hashtags(cls, v: list[str]) -> list[str]:
+        tags: list[str] = []
+        seen: set[str] = set()
+        for raw in v:
+            tag = clean_hashtag(raw)
+            if not tag or tag.casefold() in seen:
+                continue
+            if len(tag) - 1 > SOCIAL_HASHTAG_MAX:
+                raise ValueError(f"hashtag {tag[:30]}... is too long; use one short word or joined phrase "
+                                 f"(max {SOCIAL_HASHTAG_MAX} characters)")
+            seen.add(tag.casefold())
+            tags.append(tag)
+        lo, hi = SOCIAL_HASHTAGS
+        if len(tags) < lo:
+            raise ValueError(f"give {lo}-{hi} distinct hashtags, got {len(tags)} after removing duplicates")
+        tags = tags[:hi]
+        if not any(bengali_ratio(t) >= 0.5 for t in tags):
+            raise ValueError("include at least one Bangla hashtag in Bengali script, e.g. #মায়েরভালোবাসা")
+        if not any(t[1:].isascii() and any(c.isalpha() for c in t) for t in tags):
+            raise ValueError("include at least one English hashtag, e.g. #BanglaStory")
+        return tags

@@ -32,6 +32,7 @@ export type ProjectAction =
   | 'generate_media'
   | 'render'
   | 'download'
+  | 'social_copy'
 
 export interface ApiErrorBody {
   error: { code: string; message: string; details?: Record<string, unknown> }
@@ -147,6 +148,20 @@ export interface QAReport {
   generated_at: string
 }
 
+/** Facebook post copy of the approved story version (POST /projects/{id}/social-copy). */
+export interface SocialCopy {
+  title: string | null
+  /** 2-5 lines separated by a newline; no hashtags. */
+  caption: string | null
+  hashtags: string[]
+  generated_at: string | null
+  model: string | null
+  /** Set (with no title/caption) when the last attempt failed. */
+  error: string | null
+  /** A generation job is queued or running; the previous copy, if any, is still shown. */
+  pending: boolean
+}
+
 export interface StoryOut {
   id: string
   version: number
@@ -165,6 +180,7 @@ export interface StoryOut {
   qa_report: QAReport | null
   qa_passed: boolean | null
   qa_stale: boolean
+  social_copy: SocialCopy | null
   created_at: string
   scenes: SceneOut[]
 }
@@ -257,6 +273,8 @@ export interface ProjectStatusOut {
   media: MediaProgress | null
   latest_render: RenderOut | null
   available_actions: ProjectAction[]
+  /** A Facebook post copy job is queued or running (the project status is not affected by it). */
+  social_copy_pending: boolean
   updated_at: string
 }
 

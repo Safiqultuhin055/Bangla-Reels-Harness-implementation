@@ -34,13 +34,14 @@ from app.schemas.api import (
     RenderOut,
     SceneOut,
     SceneUpdate,
+    SocialCopyOut,
     StepTiming,
     StoryOut,
     StoryUpdate,
 )
 from app.services import audit
 from app.services.bangla import bengali_ratio
-from app.services.pipeline import SCENE_FIELDS, STORY_FIELDS, TIMED_STEPS, has_approval
+from app.services.pipeline import SCENE_FIELDS, STORY_FIELDS, TIMED_STEPS, has_approval, social_copy_pending
 
 API_PREFIX = "/api/v1"
 
@@ -146,8 +147,14 @@ def workflow_running(db: Session, project: Project) -> bool:
 REOPEN_ALLOWED = frozenset({ProjectStatus.FAILED.value, ProjectStatus.MEDIA_READY.value, ProjectStatus.COMPLETED.value})
 
 
+def social_copy_out(stored: dict | None) -> SocialCopyOut | None:
+    if not stored:
+        return None
+    return SocialCopyOut.model_validate({**stored, "pending": social_copy_pending(stored)})
+
+
 def available_actions(project: Project, *, approved: bool, media_complete: bool, has_video: bool,
-                      has_story: bool, wf_running: bool = False) -> list[str]:
+                      has_story: bool, wf_running: bool = False, social_copy_busy: bool = False) -> list[str]:
     s = project.status
     if s == ProjectStatus.DRAFT.value:
         return ["generate_story", "edit_project"]
@@ -171,6 +178,8 @@ def available_actions(project: Project, *, approved: bool, media_complete: bool,
             actions.append("render")
         if has_story and s in REOPEN_ALLOWED:
             actions.append("reopen")
+        if not social_copy_busy:
+            actions.append("social_copy")  # listed when idle; POST /social-copy also accepts it while a job runs
     if has_video:
         actions.append("download")
     return actions
@@ -195,6 +204,7 @@ def build_detail(db: Session, project: Project, user: User) -> ProjectDetail:
                 so.voice_duration = v.duration_seconds
             scenes_out.append(so)
         story_out.scenes = scenes_out
+        story_out.social_copy = social_copy_out(draft.social_copy)
 
     approvals = approval_history(db, project.id)
     srt = next((a for a in assets if a.asset_type == AssetType.SUBTITLE_SRT.value), None)
@@ -220,7 +230,9 @@ def build_detail(db: Session, project: Project, user: User) -> ProjectDetail:
         story=story_out, approvals=approvals, renders=renders, media=progress, approved=approved,
         available_actions=available_actions(project, approved=approved, media_complete=media_complete,
                                             has_video=has_video, has_story=draft is not None,
-                                            wf_running=bool(wf and wf.status == "running")),
+                                            wf_running=bool(wf and wf.status == "running"),
+                                            social_copy_busy=bool(story_out and story_out.social_copy
+                                                                  and story_out.social_copy.pending)),
     )
 
 
@@ -243,13 +255,16 @@ def build_status(db: Session, project: Project, user: User) -> ProjectStatusOut:
         VideoRender.project_id == project.id, VideoRender.status == RenderStatus.COMPLETED.value).limit(1)).first()
     media_complete = bool(progress and progress.scenes_total and progress.images_ready == progress.scenes_total
                           and progress.voices_ready == progress.scenes_total)
+    copy_pending = draft is not None and social_copy_pending(draft.social_copy)
     return ProjectStatusOut(
         id=project.id, status=project.status, status_message=project.status_message, progress=project.progress,
         workflow_status=wf.status if wf else None, workflow_node=wf.current_node if wf else None, media=progress,
         latest_render=render_out(latest, user, srt) if latest is not None else None,
         available_actions=available_actions(project, approved=has_approval(db, project), media_complete=media_complete,
                                             has_video=has_video is not None, has_story=draft is not None,
-                                            wf_running=bool(wf and wf.status == "running")),
+                                            wf_running=bool(wf and wf.status == "running"),
+                                            social_copy_busy=copy_pending),
+        social_copy_pending=copy_pending,
         updated_at=project.updated_at,
     )
 

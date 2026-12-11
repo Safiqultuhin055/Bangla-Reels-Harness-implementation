@@ -139,6 +139,21 @@ class SceneOut(ORM):
         return min(bangla.recommended_word_range(self.duration)[0], self.word_budget_max)
 
 
+class SocialCopyOut(BaseModel):
+    """Facebook post copy of the story version (story_drafts.social_copy), see project_service.social_copy_out.
+
+    `pending` is true while a generation job is queued or running (the previous copy, if any, is still shown).
+    After a failed attempt only `error` and `generated_at` are set."""
+
+    title: str | None = None
+    caption: str | None = None
+    hashtags: list[str] = []
+    generated_at: datetime | None = None
+    model: str | None = None
+    error: str | None = None
+    pending: bool = False
+
+
 class StoryOut(ORM):
     id: uuid.UUID
     version: int
@@ -157,6 +172,7 @@ class StoryOut(ORM):
     qa_report: dict | None
     qa_passed: bool | None
     qa_stale: bool
+    social_copy: SocialCopyOut | None = None
     created_at: datetime
     scenes: list[SceneOut] = []
 
@@ -230,6 +246,7 @@ class ProjectStatusOut(BaseModel):
     media: MediaProgress | None
     latest_render: RenderOut | None
     available_actions: list[str]
+    social_copy_pending: bool = False  # a Facebook post copy job is queued/running (project status is unaffected)
     updated_at: datetime
 
 

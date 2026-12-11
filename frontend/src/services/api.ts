@@ -206,6 +206,7 @@ export const api = {
   render: (id: string, quality: RenderQuality | null) => post<JobAccepted>(`/projects/${id}/render`, { quality }),
   retry: (id: string) => post<JobAccepted>(`/projects/${id}/retry`),
   reopen: (id: string) => post<JobAccepted>(`/projects/${id}/reopen`),
+  generateSocialCopy: (id: string) => post<JobAccepted>(`/projects/${id}/social-copy`),
 
   // uploads
   uploadSceneImage: (id: string, sceneId: string, file: File) => {
