@@ -42,7 +42,9 @@ def deterministic_checks(story: dict, scenes: list[dict], duration: int) -> tupl
     # 1. scene count
     check("scene_count", len(scenes) == SCENE_COUNT, f"{len(scenes)} scenes (expected {SCENE_COUNT})")
     if len(scenes) != SCENE_COUNT:
-        issues.append(_issue("critical", "scene_count", None, f"Storyboard has {len(scenes)} scenes, expected {SCENE_COUNT}"))
+        issues.append(
+            _issue("critical", "scene_count", None, f"Storyboard has {len(scenes)} scenes, expected {SCENE_COUNT}")
+        )
 
     # 2. timing
     ordered = sorted(scenes, key=lambda s: s.get("scene_number", 0))
@@ -84,7 +86,8 @@ def deterministic_checks(story: dict, scenes: list[dict], duration: int) -> tupl
             issues.append(
                 _issue("minor", "narration_length", s["scene_number"], f"Narration is very short ({words} words)")
             )
-    check("narration_length", not any("too long" in p for p in pacing), "; ".join(pacing) or "All scenes fit their time budget")
+    check("narration_length", not any("too long" in p for p in pacing),
+          "; ".join(pacing) or "All scenes fit their time budget")
 
     # 5. duplicates between scenes
     dups: list[str] = []
@@ -95,7 +98,8 @@ def deterministic_checks(story: dict, scenes: list[dict], duration: int) -> tupl
                 if ta and tb and SequenceMatcher(None, ta, tb).ratio() > 0.85:
                     dups.append(f"{fld} of scenes {a['scene_number']} and {b['scene_number']}")
                     issues.append(
-                        _issue("major", "duplicate", b["scene_number"], f"{fld} nearly duplicates scene {a['scene_number']}")
+                        _issue("major", "duplicate", b["scene_number"],
+                               f"{fld} nearly duplicates scene {a['scene_number']}")
                     )
     check("duplicates", not dups, ", ".join(dups) or "No duplicated scene content")
 
@@ -123,12 +127,14 @@ def _scenes_block(scenes: list[dict]) -> str:
     lines = []
     for s in sorted(scenes, key=lambda x: x["scene_number"]):
         lines.append(
-            f"[Scene {s['scene_number']} | {s['start_time']:g}s +{s['duration']:g}s | {word_count(s.get('narration', ''))} words]\n"
+            f"[Scene {s['scene_number']} | {s['start_time']:g}s +{s['duration']:g}s | "
+            f"{word_count(s.get('narration', ''))} words]\n"
             f"Narration: {s.get('narration', '')}\n"
             f"On-screen text: {s.get('subtitle_text', '')}\n"
             f"Visual prompt: {s.get('visual_prompt', '')}\n"
             f"Characters: {s.get('character_description', '')}\n"
-            f"Camera: {s.get('camera_direction', '')} | Mood: {s.get('mood', '')} | Transition: {s.get('transition', '')}"
+            f"Camera: {s.get('camera_direction', '')} | Mood: {s.get('mood', '')} | "
+            f"Transition: {s.get('transition', '')}"
         )
     return "\n\n".join(lines)
 

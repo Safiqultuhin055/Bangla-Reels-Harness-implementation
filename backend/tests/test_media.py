@@ -56,7 +56,8 @@ def test_scene_image_upload_is_validated_and_cropped(client, editor, fakes):
     assert tiny.status_code == 422
     gif = io.BytesIO()
     Image.new("RGB", (900, 900)).save(gif, "GIF")
-    assert client.post(url, files={"file": ("a.gif", gif.getvalue(), "image/gif")}, headers=auth(editor)).status_code == 422
+    resp = client.post(url, files={"file": ("a.gif", gif.getvalue(), "image/gif")}, headers=auth(editor))
+    assert resp.status_code == 422
 
 
 def test_uploaded_image_is_kept_by_media_production(client, editor, fakes, preview_quality):
@@ -108,7 +109,8 @@ def _scenes(tmp_path, long_scene: int | None = None) -> list[RenderScene]:
         img = prov.generate(SceneImageRequest(pid, n, "prompt", "warm"), tmp_path / f"img{n}.png").path
         voice = tmp_path / f"v{n}.wav"
         dur = slot.duration + 2.5 if n == long_scene else slot.duration - 1.2
-        ffmpeg.run_ffmpeg(["-f", "lavfi", "-i", f"sine=frequency={300 + n * 30}:duration={dur}", "-ar", "16000", str(voice)])
+        ffmpeg.run_ffmpeg(["-f", "lavfi", "-i", f"sine=frequency={300 + n * 30}:duration={dur}", "-ar", "16000",
+                           str(voice)])
         out.append(RenderScene(n, img, slot.duration, voice, ffmpeg.audio_duration(voice), "slow zoom in", "fade",
                                "মা প্রতিদিন ভোরে উঠে রান্না করতেন। কেউ জানত না।", "মায়ের ভালোবাসা"))
     return out

@@ -14,7 +14,8 @@ Craft rules:
 - Build a real emotional connection: specific, sensory, culturally authentic details from Bangladeshi life \
 (family, village/city life, sacrifice, love, dignity, hope). Avoid clichés and generic melodrama.
 - Clear structure: hook -> setup -> rising tension -> emotional climax -> meaningful, earned ending.
-- The story must be tellable in about {duration} seconds of calm narration (roughly {min_words}-{max_words} Bangla words of narration in total).
+- The story must be tellable in about {duration} seconds of calm narration \
+(roughly {min_words}-{max_words} Bangla words of narration in total).
 - Keep it safe for all audiences: no graphic violence, sexual content, hate, self-harm instructions, \
 or real identifiable people. No political or religious attacks.
 - Write viewer-facing text in natural, grammatical, standard Bangla (Bengali script, Unicode). \

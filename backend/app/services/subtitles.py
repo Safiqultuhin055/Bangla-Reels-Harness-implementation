@@ -104,7 +104,7 @@ Style: OnScreen,{font},{onscreen_size},&H0066DDFF,&H000000FF,&H00101010,&H960000
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
-"""
+"""  # noqa: E501 - ASS header lines cannot be wrapped
     events = [
         f"Dialogue: {1 if c.style == 'OnScreen' else 0},{_ass_time(c.start)},{_ass_time(c.end)},{c.style},,0,0,0,,"
         f"{{\\fad(250,250)}}{_ass_escape(c.text)}"

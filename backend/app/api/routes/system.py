@@ -67,17 +67,19 @@ def ollama_test(db: Session = Depends(get_db), _: User = Depends(require_editor)
     try:
         return build_client(provider=rt.llm_provider, model=rt.llm_model).test_connection()
     except LLMError as exc:
-        raise AppError(exc.message, code=exc.code, status_code=502 if exc.code != "llm_not_configured" else 400) from exc
+        raise AppError(exc.message, code=exc.code,
+                       status_code=502 if exc.code != "llm_not_configured" else 400) from exc
 
 
 @router.get("/ollama/models", summary="Models visible to the active text-AI provider")
 def ollama_models(db: Session = Depends(get_db), _: User = Depends(require_editor)) -> dict:
     rt = load_runtime_settings(db)
     try:
-        return {"models": build_client(provider=rt.llm_provider, model=rt.llm_model).list_models(), "selected": rt.llm_model or None,
-                "provider": rt.llm_provider}
+        return {"models": build_client(provider=rt.llm_provider, model=rt.llm_model).list_models(),
+                "selected": rt.llm_model or None, "provider": rt.llm_provider}
     except LLMError as exc:
-        raise AppError(exc.message, code=exc.code, status_code=502 if exc.code != "llm_not_configured" else 400) from exc
+        raise AppError(exc.message, code=exc.code,
+                       status_code=502 if exc.code != "llm_not_configured" else 400) from exc
 
 
 @router.get("/dashboard/summary", response_model=DashboardSummary)

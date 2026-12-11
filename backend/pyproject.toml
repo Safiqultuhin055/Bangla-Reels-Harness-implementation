@@ -20,3 +20,41 @@ filterwarnings = [
 [tool.ruff]
 line-length = 120
 target-version = "py312"
+
+[tool.ruff.lint]
+select = [
+    "E",      # pycodestyle errors
+    "W",      # pycodestyle warnings
+    "F",      # pyflakes
+    "I",      # isort
+    "B",      # flake8-bugbear
+    "UP",     # pyupgrade
+    "SIM",    # flake8-simplify
+    "ANN",    # flake8-annotations (the code base is fully typed)
+    "BLE",    # blind `except Exception` must be justified with a noqa comment
+    "RUF100", # unused noqa comments
+]
+ignore = [
+    "ANN401", # an explicit `Any` is a deliberate choice
+]
+
+[tool.ruff.lint.per-file-ignores]
+# FastAPI turns a route's return annotation into its response model, so adding one changes the API.
+"app/api/routes/*.py" = ["ANN201"]
+"tests/**" = ["ANN"]
+# Alembic autogenerates long op.* lines.
+"migrations/versions/*" = ["E501"]
+
+[tool.ruff.lint.flake8-annotations]
+mypy-init-return = true
+
+[tool.ruff.lint.flake8-bugbear]
+# FastAPI dependency markers are meant to be called in parameter defaults.
+extend-immutable-calls = [
+    "fastapi.Body",
+    "fastapi.Depends",
+    "fastapi.File",
+    "fastapi.Form",
+    "fastapi.Query",
+    "fastapi.Security",
+]

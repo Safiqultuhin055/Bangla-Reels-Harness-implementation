@@ -178,10 +178,12 @@ def test_qa_agent_pass_and_fail_paths():
 
 def test_qa_unsafe_content_is_critical():
     class UnsafeLLM(FakeLLM):
-        def generate_structured(self, messages, schema, **kw):  # noqa: ANN001
+        def generate_structured(self, messages, schema, **kw):
             res = super().generate_structured(messages, schema, **kw)
             if schema is QAReviewOutput:
-                res.data = QAReviewOutput.model_validate({**GOOD_QA, "is_safe": False, "safety_notes": "graphic violence"})
+                res.data = QAReviewOutput.model_validate(
+                    {**GOOD_QA, "is_safe": False, "safety_notes": "graphic violence"}
+                )
             return res
 
     report, _, _ = StoryQAAgent(UnsafeLLM()).run(STORY, _timed_scenes(), 60)
@@ -244,7 +246,7 @@ def test_narration_fitter_applies_only_valid_fixes():
         def __init__(self):
             self.prompts = []
 
-        def generate_structured(self, messages, schema, **_):  # noqa: ANN001
+        def generate_structured(self, messages, schema, **_):
             self.prompts.append(messages[1]["content"])
             payload = replies[len(self.prompts) - 1]
             raw = _json.dumps(payload, ensure_ascii=False)

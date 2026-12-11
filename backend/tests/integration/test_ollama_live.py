@@ -19,7 +19,8 @@ from app.services.timing import build_timing
 
 pytestmark = [
     pytest.mark.live,
-    pytest.mark.skipif(os.environ.get("RUN_LIVE_OLLAMA") != "1", reason="set RUN_LIVE_OLLAMA=1 to call the live text-AI provider"),
+    pytest.mark.skipif(os.environ.get("RUN_LIVE_OLLAMA") != "1",
+                       reason="set RUN_LIVE_OLLAMA=1 to call the live text-AI provider"),
 ]
 
 

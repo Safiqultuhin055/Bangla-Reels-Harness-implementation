@@ -105,7 +105,9 @@ def human_approval(state: ReelState) -> dict:
     draft_id = _uuid(state.get("story_draft_id"))
     with session_scope() as db:
         decided = db.execute(
-            select(Approval.id).where(Approval.project_id == uuid.UUID(pid), Approval.story_draft_id == draft_id).limit(1)
+            select(Approval.id)
+            .where(Approval.project_id == uuid.UUID(pid), Approval.story_draft_id == draft_id)
+            .limit(1)
         ).first() is not None
     if not decided:  # first pass (not the re-execution that happens on resume)
         pipeline.set_state(uuid.UUID(pid), ProjectStatus.AWAITING_APPROVAL,
@@ -188,7 +190,8 @@ def build_graph(checkpointer):  # noqa: ANN001, ANN201
     g.add_edge("generate_story", "direct_scenes")
     g.add_edge("revise_scenes", "direct_scenes")
     g.add_edge("direct_scenes", "story_qa")
-    g.add_conditional_edges("story_qa", route_after_qa, {"human_approval": "human_approval", "auto_revise": "auto_revise"})
+    g.add_conditional_edges("story_qa", route_after_qa,
+                            {"human_approval": "human_approval", "auto_revise": "auto_revise"})
     g.add_conditional_edges("auto_revise", route_revision_target,
                             {"generate_story": "generate_story", "revise_scenes": "revise_scenes"})
     g.add_conditional_edges("human_approval", route_after_approval, {

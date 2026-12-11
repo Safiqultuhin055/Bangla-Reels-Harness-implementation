@@ -83,13 +83,15 @@ def run_graph(project_id: uuid.UUID, thread_id: str, payload: Any) -> None:
     with _job_slots:
         try:
             graph.invoke(payload, cfg)
-        except Exception as exc:  # noqa: BLE001 - every failure must land in the DB
+        except Exception as exc:  # every failure must land in the DB
             logger.exception("Workflow %s failed", thread_id)
             _mark_failed(project_id, friendly_error(exc), thread_id)
             return
     snap = graph.get_state(cfg)
     with session_scope() as db:
-        wf = db.execute(select(WorkflowCheckpoint).where(WorkflowCheckpoint.thread_id == thread_id)).scalar_one_or_none()
+        wf = db.execute(
+            select(WorkflowCheckpoint).where(WorkflowCheckpoint.thread_id == thread_id)
+        ).scalar_one_or_none()
         if wf is not None:
             if snap.interrupts:
                 wf.status = WorkflowStatus.AWAITING_APPROVAL.value
@@ -169,7 +171,7 @@ def run_job(project_id: uuid.UUID, fn: Callable[..., Any], *args: Any, **kwargs:
     with _job_slots:
         try:
             fn(*args, **kwargs)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             logger.exception("Background job %s failed", getattr(fn, "__name__", fn))
             _mark_failed(project_id, friendly_error(exc))
 
@@ -198,7 +200,9 @@ def recover_interrupted_jobs() -> int:
     """Called on startup: anything 'running' was killed by the restart. Pending approvals are untouched
     (they live in the LangGraph checkpoint and can be resumed at any time)."""
     with session_scope() as db:
-        stuck = db.execute(select(Project).where(Project.status.in_([s.value for s in RUNNING_STATUSES]))).scalars().all()
+        stuck = db.execute(
+            select(Project).where(Project.status.in_([s.value for s in RUNNING_STATUSES]))
+        ).scalars().all()
         for project in stuck:
             project.status = ProjectStatus.FAILED.value
             project.status_message = "The server restarted while this job was running. Use Retry to continue."

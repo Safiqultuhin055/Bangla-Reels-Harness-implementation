@@ -80,7 +80,8 @@ def _tts_eval(args: argparse.Namespace) -> int:
     from app.services.tts.engines import evaluate_engines, get_engine
 
     for st in evaluate_engines():
-        print(f"[{'OK ' if st.available else '-- '}] {st.name:7s} quality={st.quality:35s} license={st.license}\n       {st.detail}")
+        print(f"[{'OK ' if st.available else '-- '}] {st.name:7s} quality={st.quality:35s} license={st.license}\n"
+              f"       {st.detail}")
     out_dir = Path(args.out)
     for st in evaluate_engines():
         if not st.available:
@@ -134,7 +135,9 @@ def main(argv: list[str] | None = None) -> int:
     te.add_argument("--out", default="../media/temp")
     sub.add_parser("ollama-test")
     args = parser.parse_args(argv)
-    return {"create-user": _create_user, "seed-dev-data": _seed, "tts-eval": _tts_eval, "ollama-test": _ollama_test}[args.cmd](args)
+    commands = {"create-user": _create_user, "seed-dev-data": _seed, "tts-eval": _tts_eval,
+                "ollama-test": _ollama_test}
+    return commands[args.cmd](args)
 
 
 if __name__ == "__main__":

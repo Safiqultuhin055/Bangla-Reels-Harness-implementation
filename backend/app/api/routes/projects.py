@@ -250,7 +250,8 @@ def _decide(project_id: uuid.UUID, decision: ApprovalDecision, feedback: str, us
     project.status_message = messages[decision]
     project.progress = 0
     audit.record(db, f"approval.{decision.value}", messages[decision], actor_id=user.id, project_id=project.id,
-                 details={"feedback": feedback[:500], "story_draft_id": str(project.current_story_id), "target": target})
+                 details={"feedback": feedback[:500], "story_draft_id": str(project.current_story_id),
+                          "target": target})
     db.commit()
     background.add_task(runner.run_graph, project.id, thread_id,
                         runner.resume_payload(decision.value, feedback, user.id, target))
@@ -406,7 +407,8 @@ async def upload_music(project_id: uuid.UUID, file: UploadFile = File(...), db: 
 
 
 @router.delete("/{project_id}/music", status_code=204)
-def delete_music(project_id: uuid.UUID, db: Session = Depends(get_db), user: User = Depends(require_editor)) -> Response:
+def delete_music(project_id: uuid.UUID, db: Session = Depends(get_db),
+                 user: User = Depends(require_editor)) -> Response:
     project = get_project_for_user(project_id, db, user, lock=True)
     _require(project, UPLOAD_ALLOWED, "remove music")
     uploads.remove_music(db, project, user.id)

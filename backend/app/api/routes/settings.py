@@ -51,13 +51,15 @@ def get_settings_route(db: Session = Depends(get_db), _: User = Depends(require_
 
 
 @router.put("/settings", response_model=SettingsOut)
-def update_settings(body: SettingsUpdate, db: Session = Depends(get_db), user: User = Depends(require_admin)) -> SettingsOut:
+def update_settings(body: SettingsUpdate, db: Session = Depends(get_db),
+                    user: User = Depends(require_admin)) -> SettingsOut:
     updates = body.model_dump(exclude_none=True)
     try:
         save_runtime_settings(db, updates, user.id)
     except ValidationError as exc:
         errors = [{"loc": [str(p) for p in e["loc"]], "msg": e["msg"]} for e in exc.errors()]
-        raise AppError("Invalid settings", code="validation_error", status_code=422, details={"errors": errors}) from exc
+        raise AppError("Invalid settings", code="validation_error", status_code=422,
+                       details={"errors": errors}) from exc
     audit.record(db, "settings.updated", f"Settings changed: {', '.join(updates)}", actor_id=user.id,
                  details={"keys": list(updates)})
     db.commit()

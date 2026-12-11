@@ -9,6 +9,7 @@ from __future__ import annotations
 import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
+from typing import Any
 
 from sqlalchemy import Engine, create_engine, text
 from sqlalchemy.orm import Session, sessionmaker
@@ -21,7 +22,7 @@ _engine: Engine | None = None
 _session_factory: sessionmaker[Session] | None = None
 
 
-def configure_engine(url: str | None = None, **kwargs) -> Engine:
+def configure_engine(url: str | None = None, **kwargs: Any) -> Engine:
     """(Re)create the global engine. Tests call this with TEST_DATABASE_URL."""
     global _engine, _session_factory
     settings = get_settings()

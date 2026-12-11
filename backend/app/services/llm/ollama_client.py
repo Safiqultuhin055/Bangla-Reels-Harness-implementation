@@ -170,7 +170,9 @@ class OllamaCloudClient:
     ) -> LLMResult:
         model = model or self.model
         if not model:
-            raise LLMNotConfiguredError(f"No {self.label} model configured ({self.provider.upper()}_MODEL or Settings > Model)")
+            raise LLMNotConfiguredError(
+                f"No {self.label} model configured ({self.provider.upper()}_MODEL or Settings > Model)"
+            )
         kwargs: dict[str, Any] = {
             "model": model,
             "messages": messages,
@@ -190,7 +192,8 @@ class OllamaCloudClient:
             if self.reasoning_effort and "reasoning" in str(exc).lower():
                 logger.info("Model rejected reasoning_effort=%s; retrying without it", self.reasoning_effort)
                 self.reasoning_effort = ""
-                return self.chat(messages, temperature=temperature, max_tokens=max_tokens, json_mode=json_mode, model=model)
+                return self.chat(messages, temperature=temperature, max_tokens=max_tokens, json_mode=json_mode,
+                                 model=model)
             if use_json and "response_format" in str(exc).lower():
                 logger.info("Model rejected response_format=json_object; retrying without it")
                 self._json_mode_supported = False

@@ -28,10 +28,8 @@ def _database_url() -> str:
     return url
 
 
-def include_object(obj, name, type_, reflected, compare_to):  # noqa: ANN001
-    if type_ == "table" and getattr(obj, "schema", None) == LANGGRAPH_SCHEMA:
-        return False
-    return True
+def include_object(obj, name, type_, reflected, compare_to) -> bool:  # noqa: ANN001
+    return not (type_ == "table" and getattr(obj, "schema", None) == LANGGRAPH_SCHEMA)
 
 
 def run_migrations_offline() -> None:

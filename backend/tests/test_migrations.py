@@ -14,7 +14,7 @@ from app.workflows import checkpointer
 from tests.conftest import alembic_config
 
 
-def include_object(obj, name, type_, reflected, compare_to):  # noqa: ANN001 - mirrors migrations/env.py
+def include_object(obj, name, type_, reflected, compare_to):  # mirrors migrations/env.py
     return not (type_ == "table" and getattr(obj, "schema", None) == "langgraph")
 
 
@@ -40,4 +40,5 @@ def test_models_match_migrations():
 
 def test_circular_story_fk_exists():
     fks = inspect(get_engine()).get_foreign_keys("projects")
-    assert any(fk["referred_table"] == "story_drafts" and fk["constrained_columns"] == ["current_story_id"] for fk in fks)
+    assert any(fk["referred_table"] == "story_drafts" and fk["constrained_columns"] == ["current_story_id"]
+               for fk in fks)

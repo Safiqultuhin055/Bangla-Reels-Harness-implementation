@@ -1,0 +1,13 @@
+# Gitleaks settings: the default rule set plus a narrow allowlist for known test fixtures.
+title = "Bangla Reels Harness"
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Users created by the test suite (@test.local) log in with a throwaway password on the test database"
+condition = "AND"
+targetRules = ["generic-api-key"]
+paths = ['''^backend/tests/[^/]+\.py$''']
+regexTarget = "line"
+regexes = ['''"email": "[A-Za-z0-9._-]+@test\.local"''']

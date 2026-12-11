@@ -61,7 +61,8 @@ def create_project(db: Session, data: ProjectCreate, user: User) -> Project:
     return project
 
 
-def list_projects(db: Session, user: User, *, status: str | None, q: str | None, page: int, page_size: int):
+def list_projects(db: Session, user: User, *, status: str | None, q: str | None, page: int,
+                  page_size: int) -> tuple[list[ProjectSummary], int]:
     stmt = select(Project, StoryDraft.title).outerjoin(StoryDraft, StoryDraft.id == Project.current_story_id)
     count_stmt = select(func.count(Project.id))
     filters = []
@@ -75,7 +76,9 @@ def list_projects(db: Session, user: User, *, status: str | None, q: str | None,
     for f in filters:
         stmt, count_stmt = stmt.where(f), count_stmt.where(f)
     total = db.execute(count_stmt).scalar_one()
-    rows = db.execute(stmt.order_by(Project.updated_at.desc()).offset((page - 1) * page_size).limit(page_size)).unique().all()
+    rows = db.execute(
+        stmt.order_by(Project.updated_at.desc()).offset((page - 1) * page_size).limit(page_size)
+    ).unique().all()
     items = [summary(p, story_title) for p, story_title in rows]
     return items, total
 
@@ -196,7 +199,8 @@ def build_detail(db: Session, project: Project, user: User) -> ProjectDetail:
     approvals = approval_history(db, project.id)
     srt = next((a for a in assets if a.asset_type == AssetType.SUBTITLE_SRT.value), None)
     renders = [render_out(r, user, srt) for r in db.execute(
-        select(VideoRender).where(VideoRender.project_id == project.id).order_by(VideoRender.created_at.desc()).limit(10)
+        select(VideoRender).where(VideoRender.project_id == project.id)
+        .order_by(VideoRender.created_at.desc()).limit(10)
     ).scalars()]
     wf = None
     if project.workflow_thread_id:
@@ -328,7 +332,8 @@ def update_scene(db: Session, project: Project, scene_id: uuid.UUID, data: Scene
 
 
 # --------------------------------------------------------------------------- duplicate
-def duplicate_project(db: Session, source: Project, user: User, include_story: bool) -> tuple[Project, uuid.UUID | None]:
+def duplicate_project(db: Session, source: Project, user: User,
+                      include_story: bool) -> tuple[Project, uuid.UUID | None]:
     copy = Project(
         owner_id=user.id, title=f"{source.title} (copy)"[:200], topic=source.topic, category=source.category,
         target_audience=source.target_audience, emotional_tone=source.emotional_tone,
@@ -359,7 +364,7 @@ def duplicate_project(db: Session, source: Project, user: User, include_story: b
     return copy, new_draft_id
 
 
-def _clone_row(row, **overrides):  # noqa: ANN001, ANN202
+def _clone_row(row, **overrides: object):  # noqa: ANN001, ANN202
     """Copy an ORM row's column values into a new (unsaved) instance of the same class."""
     skip = {"id", "created_at", "updated_at"}
     data = {a.key: getattr(row, a.key) for a in inspect(type(row)).column_attrs if a.key not in skip}
@@ -384,7 +389,9 @@ def reopen_for_edits(db: Session, project: Project, user: User) -> StoryDraft:
     if src is None or len(src.scenes) != 7:
         raise InvalidStateError("Project has no complete storyboard to reopen")
     if not has_approval(db, project):
-        raise InvalidStateError("Only an approved story can be reopened; it is already editable while awaiting approval")
+        raise InvalidStateError(
+            "Only an approved story can be reopened; it is already editable while awaiting approval"
+        )
 
     version = (db.execute(select(func.max(StoryDraft.version)).where(StoryDraft.project_id == project.id))
                .scalar_one() or 0) + 1

@@ -72,7 +72,8 @@ def _storyboard() -> dict:
             "scene_number": i + 1,
             "description": f"Scene {i + 1} of Rahat's story",
             "visual_prompt": _VISUALS[i],
-            "character_description": "Rahat: 30-year-old Bangladeshi man, short black hair, light beard; Mother: 65, white sari",
+            "character_description": "Rahat: 30-year-old Bangladeshi man, short black hair, light beard; "
+                                     "Mother: 65, white sari",
             "camera_direction": _CAMERA[i],
             "lighting": "soft warm natural light",
             "mood": ["mysterious", "lonely", "warm", "sad", "nostalgic", "heartbroken", "hopeful"][i],
@@ -109,7 +110,7 @@ class FakeLLM:
         self.fail_story_with = fail_story_with
         self.model = "fake-model"
 
-    def generate_structured(self, messages, schema, *, temperature=0.7, max_tokens=6000, max_attempts=3):  # noqa: ANN001
+    def generate_structured(self, messages, schema, *, temperature=0.7, max_tokens=6000, max_attempts=3):
         self.calls.append((schema.__name__, messages))
         if schema is StoryOutput:
             if self.fail_story_with is not None:

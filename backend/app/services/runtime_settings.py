@@ -15,7 +15,6 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings, get_settings
 from app.models import ApplicationSetting
 
-
 LLM_PROVIDERS = ("ollama", "gemini")
 
 

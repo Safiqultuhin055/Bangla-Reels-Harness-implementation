@@ -15,8 +15,10 @@ All notable changes to this project are documented here. The format follows [Kee
 - `docs/TECHNICAL_INFOGRAPHIC.html`, a one-page visual overview.
 - `CONTRIBUTING.md`, `SECURITY.md` and this changelog.
 - Dashboard shows the active text AI; Settings shows the provider choice and the Gemini voice option.
+- **Lint and pre-commit hooks.** `ruff` and `pre-commit` are pinned in `backend/requirements-dev.txt`, and the lint rules live in `backend/pyproject.toml`. `.pre-commit-config.yaml` runs file-hygiene checks, private-key detection, `ruff check` on `backend/` and gitleaks secret scanning. `.gitleaks.toml` allows only the test suite's throwaway login password. See CONTRIBUTING.md.
 
 ### Changed
+- The backend passes `ruff check`. Long lines were wrapped and missing type annotations added, with no behaviour change. New Alembic migrations use `str | None` annotations.
 - README rewritten with features, configuration, usage, project structure and limitations.
 - Test suite grew from 100 to 117 tests.
 - Tests pin their environment so a developer's local Ollama server or keys are never called.

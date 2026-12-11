@@ -40,7 +40,8 @@ def _check_size(data: bytes) -> None:
         raise UploadError(f"File too large (max {limit // (1024 * 1024)} MB)", status_code=413, code="file_too_large")
 
 
-def save_scene_image(db: Session, project: Project, scene: Scene, data: bytes, original_name: str, user_id: uuid.UUID) -> MediaAsset:
+def save_scene_image(db: Session, project: Project, scene: Scene, data: bytes, original_name: str,
+                     user_id: uuid.UUID) -> MediaAsset:
     _check_size(data)
     Image.MAX_IMAGE_PIXELS = MAX_IMAGE_PIXELS
     try:
@@ -57,7 +58,8 @@ def save_scene_image(db: Session, project: Project, scene: Scene, data: bytes, o
         raise UploadError(f"Image too small ({img.width}x{img.height}); minimum side is {MIN_IMAGE_SIDE}px")
 
     fitted = fit_to_vertical(img)
-    out = storage.project_dir("images", project.id) / f"scene_{scene.scene_number:02d}_upload_{uuid.uuid4().hex[:8]}.png"
+    out = (storage.project_dir("images", project.id)
+           / f"scene_{scene.scene_number:02d}_upload_{uuid.uuid4().hex[:8]}.png")
     fitted.save(out, "PNG", optimize=True)
 
     db.execute(update(MediaAsset).where(MediaAsset.scene_id == scene.id, MediaAsset.asset_type == AssetType.IMAGE.value)
@@ -94,7 +96,8 @@ def save_music(db: Session, project: Project, data: bytes, original_name: str, u
         out.unlink(missing_ok=True)
         raise UploadError("Music must be at least 5 seconds long")
 
-    db.execute(update(MediaAsset).where(MediaAsset.project_id == project.id, MediaAsset.asset_type == AssetType.MUSIC.value)
+    db.execute(update(MediaAsset)
+               .where(MediaAsset.project_id == project.id, MediaAsset.asset_type == AssetType.MUSIC.value)
                .values(is_active=False))
     asset = MediaAsset(
         project_id=project.id, asset_type=AssetType.MUSIC.value, provider="upload", status=AssetStatus.READY.value,

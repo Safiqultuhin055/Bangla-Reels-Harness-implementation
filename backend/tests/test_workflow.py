@@ -314,7 +314,8 @@ def test_video_too_long_can_be_reopened_edited_and_reapproved(client, editor, vi
     assert d["story"]["version"] == 2 and d["story"]["id"] != v1_id
     assert d["story"]["qa_report"] is not None and len(d["story"]["scenes"]) == 7
     assert d["media"]["images_ready"] == 7 and d["media"]["voices_ready"] == 7  # carried over, not regenerated
-    assert {"approve", "edit_scenes", "run_qa"} <= set(d["available_actions"]) and "reopen" not in d["available_actions"]
+    assert {"approve", "edit_scenes", "run_qa"} <= set(d["available_actions"])
+    assert "reopen" not in d["available_actions"]
     assert client.post(f"{API}/projects/{pid}/reopen", headers=auth(editor)).status_code == 409
 
     new7 = d["story"]["scenes"][6]

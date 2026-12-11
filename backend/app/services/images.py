@@ -18,7 +18,7 @@ import time
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol
 
 import httpx
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
@@ -129,7 +129,8 @@ class PlaceholderImageProvider:
         img = Image.alpha_composite(img.convert("RGBA"), overlay)
 
         draw = ImageDraw.Draw(img)
-        draw.text((w / 2, h * 0.40), f"SCENE {request.scene_number}", font=_font(110), fill=(255, 255, 255, 235), anchor="mm")
+        draw.text((w / 2, h * 0.40), f"SCENE {request.scene_number}", font=_font(110), fill=(255, 255, 255, 235),
+                  anchor="mm")
         mood = (request.mood or "").strip()[:40]
         if mood:
             draw.text((w / 2, h * 0.40 + 120), mood.upper(), font=_font(46), fill=(255, 255, 255, 200), anchor="mm")
@@ -138,7 +139,8 @@ class PlaceholderImageProvider:
 
         out_path.parent.mkdir(parents=True, exist_ok=True)
         img.convert("RGB").save(out_path, "PNG", optimize=True)
-        return GeneratedImage(path=out_path, provider=self.name, width=w, height=h, details={"placeholder": True, "seed": seed})
+        return GeneratedImage(path=out_path, provider=self.name, width=w, height=h,
+                              details={"placeholder": True, "seed": seed})
 
 
 # --------------------------------------------------------------------------- ComfyUI
@@ -159,7 +161,7 @@ DEFAULT_COMFY_WORKFLOW: dict = {
 }
 
 
-def _fill_placeholders(node, values: dict):  # noqa: ANN001
+def _fill_placeholders(node: Any, values: dict) -> Any:
     if isinstance(node, dict):
         return {k: _fill_placeholders(v, values) for k, v in node.items()}
     if isinstance(node, list):
@@ -221,7 +223,9 @@ class ComfyUIImageProvider:
         try:
             resp = client.post(f"{self.base_url}/prompt", json={"prompt": workflow, "client_id": str(uuid.uuid4())})
             if resp.status_code != 200:
-                raise ImageGenerationError(f"ComfyUI rejected the workflow (HTTP {resp.status_code}): {resp.text[:300]}")
+                raise ImageGenerationError(
+                    f"ComfyUI rejected the workflow (HTTP {resp.status_code}): {resp.text[:300]}"
+                )
             prompt_id = resp.json().get("prompt_id")
             if not prompt_id:
                 raise ImageGenerationError("ComfyUI did not return a prompt_id")

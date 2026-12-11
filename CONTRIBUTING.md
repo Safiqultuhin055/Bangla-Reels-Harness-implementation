@@ -8,7 +8,8 @@ Follow the [Quick start](README.md#quick-start). You need PostgreSQL (with the `
 
 ```powershell
 cd backend
-.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt   # includes pytest, ruff and pre-commit
+.\.venv\Scripts\python.exe -m pre_commit install                    # once per clone: run the hooks on every commit
 cd ..\frontend
 npm ci
 ```
@@ -17,13 +18,17 @@ npm ci
 
 ```powershell
 cd backend
+.\.venv\Scripts\python.exe -m ruff check .     # lint (rules in backend/pyproject.toml)
+.\.venv\Scripts\python.exe -m pre_commit run --all-files
 .\.venv\Scripts\python.exe -m pytest          # full suite: real PostgreSQL + FFmpeg, mocked LLM/TTS
 
 cd ..\frontend
 npm run typecheck ; npm run build
 ```
 
-Python style follows the `[tool.ruff]` settings in `backend/pyproject.toml` (line length 120, target Python 3.12). Ruff is not a pinned dependency; if you use it, install it yourself (`pip install ruff`) and run `ruff check .` from `backend/`.
+Python style follows the `[tool.ruff]` settings in `backend/pyproject.toml` (line length 120, target Python 3.12). Ruff is pinned in `requirements-dev.txt`; keep the `rev` of the ruff hook in `.pre-commit-config.yaml` at the same version. The lint rules are pycodestyle, pyflakes, isort, bugbear, pyupgrade, simplify, annotations and blind-except. A broad `except Exception` needs a `# noqa: BLE001 - reason` comment. Route handlers in `app/api/routes/` are exempt from return annotations because FastAPI turns a return annotation into the response model. The code is not auto-formatted, so do not run `ruff format` over the whole tree.
+
+The pre-commit hooks (`.pre-commit-config.yaml`) check YAML and TOML, fix trailing whitespace and missing final newlines, block large files, merge-conflict markers and private keys, run `ruff check` on `backend/`, and scan staged changes for secrets with [gitleaks](https://github.com/gitleaks/gitleaks). The gitleaks hook is built with Go, which pre-commit downloads on first use. If that download is not possible, install the gitleaks binary, run `gitleaks git --staged --redact` yourself, and skip only that hook (`$env:SKIP = "gitleaks"`). `.gitleaks.toml` extends the default rules and allows only the throwaway password the test suite uses for its `@test.local` users. Scan the whole history with `gitleaks git --redact .` from the repository root.
 
 - Add or update tests for every behaviour change. Bug fixes need a regression test.
 - Tests must not call real AI services. `backend/tests/conftest.py` pins the environment and `backend/tests/fakes.py` provides `FakeLLM`. Live tests are opt-in (`RUN_LIVE_OLLAMA=1`) and marked `live`.

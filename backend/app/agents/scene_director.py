@@ -58,7 +58,8 @@ class SceneDirectorAgent:
         )
         return [{"role": "system", "content": prompts.SCENE_SYSTEM}, {"role": "user", "content": user}]
 
-    def run(self, story: dict, slots: list[SceneSlot], feedback: str | None = None) -> tuple[list[TimedScene], StructuredResult]:
+    def run(self, story: dict, slots: list[SceneSlot],
+            feedback: str | None = None) -> tuple[list[TimedScene], StructuredResult]:
         result = self.llm.generate_structured(
             self.build_messages(story, slots, feedback),
             StoryboardOutput,

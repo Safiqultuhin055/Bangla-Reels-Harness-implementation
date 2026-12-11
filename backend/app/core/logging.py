@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import sys
 
@@ -11,10 +12,8 @@ _CONFIGURED = False
 def force_utf8_console() -> None:
     """Windows consoles default to a legacy code page that cannot encode Bangla; switch to UTF-8."""
     for stream in (sys.stdout, sys.stderr):
-        try:
+        with contextlib.suppress(AttributeError, ValueError):
             stream.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[union-attr]
-        except (AttributeError, ValueError):
-            pass
 
 
 def configure_logging(level: str = "INFO") -> None:

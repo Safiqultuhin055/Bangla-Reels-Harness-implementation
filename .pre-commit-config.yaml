@@ -1,0 +1,31 @@
+# Git hooks for this repository. Set up once per clone (from backend/, with the dev requirements installed):
+#   .\.venv\Scripts\python.exe -m pre_commit install
+# Run every hook on all tracked files:
+#   .\.venv\Scripts\python.exe -m pre_commit run --all-files
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-yaml
+      - id: check-toml
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+        args: [--markdown-linebreak-ext=md]
+      - id: check-added-large-files
+        args: [--maxkb=2000]
+      - id: check-merge-conflict
+      - id: detect-private-key
+      # Only fixes files that mix CRLF and LF; a plain CRLF checkout (core.autocrlf on Windows) is left alone.
+      - id: mixed-line-ending
+        args: [--fix=auto]
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.7 # keep in step with the ruff pin in backend/requirements-dev.txt
+    hooks:
+      - id: ruff-check
+        files: ^backend/
+
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks

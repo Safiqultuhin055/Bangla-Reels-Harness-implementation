@@ -110,7 +110,8 @@ class MMSEngine:
                                 "good (natural, slightly synthetic)", "CC-BY-NC 4.0 (non-commercial)")
         loaded = self.model_id in self._cache
         detail = f"{self.model_id} ({'loaded' if loaded else 'downloads ~150 MB on first use'})"
-        return EngineStatus(self.name, True, detail, "good (natural, slightly synthetic)", "CC-BY-NC 4.0 (non-commercial)")
+        return EngineStatus(self.name, True, detail, "good (natural, slightly synthetic)",
+                            "CC-BY-NC 4.0 (non-commercial)")
 
     def _load(self):  # noqa: ANN202
         with self._lock:
@@ -118,13 +119,17 @@ class MMSEngine:
                 try:
                     from transformers import AutoTokenizer, VitsModel
                 except ImportError as exc:
-                    raise TTSUnavailableError("MMS engine needs torch + transformers (pip install -r requirements-tts.txt)") from exc
+                    raise TTSUnavailableError(
+                        "MMS engine needs torch + transformers (pip install -r requirements-tts.txt)"
+                    ) from exc
                 logger.info("Loading TTS model %s (first run downloads it)", self.model_id)
                 try:
                     model = VitsModel.from_pretrained(self.model_id)
                     tokenizer = AutoTokenizer.from_pretrained(self.model_id)
-                except Exception as exc:  # noqa: BLE001
-                    raise TTSUnavailableError(f"Could not load TTS model {self.model_id}: {type(exc).__name__}: {exc}") from exc
+                except Exception as exc:
+                    raise TTSUnavailableError(
+                        f"Could not load TTS model {self.model_id}: {type(exc).__name__}: {exc}"
+                    ) from exc
                 model.eval()
                 self._cache[self.model_id] = (model, tokenizer)
             return self._cache[self.model_id]
@@ -178,7 +183,8 @@ class EspeakEngine:
     def status(self) -> EngineStatus:
         exe = _find_espeak()
         if not exe:
-            return EngineStatus(self.name, False, "espeak-ng not installed (see docs/TTS_SETUP.md)", "low (robotic)", "GPL-3.0")
+            return EngineStatus(self.name, False, "espeak-ng not installed (see docs/TTS_SETUP.md)", "low (robotic)",
+                                "GPL-3.0")
         proc = subprocess.run([exe, f"--voices={self.voice}"], capture_output=True, text=True, timeout=15,
                               creationflags=_NO_WINDOW)
         if self.voice not in proc.stdout:
@@ -217,11 +223,13 @@ class PiperEngine:
     def status(self) -> EngineStatus:
         exe = shutil.which("piper")
         if not exe:
-            return EngineStatus(self.name, False, "piper executable not found", "depends on voice", "MIT (engine); voice-specific")
-        if not self.model_path or not Path(self.model_path).exists():
-            return EngineStatus(self.name, False, "Set TTS_PIPER_MODEL_PATH to a Bangla .onnx voice", "depends on voice",
+            return EngineStatus(self.name, False, "piper executable not found", "depends on voice",
                                 "MIT (engine); voice-specific")
-        return EngineStatus(self.name, True, f"voice={Path(self.model_path).name}", "depends on voice", "MIT (engine); voice-specific")
+        if not self.model_path or not Path(self.model_path).exists():
+            return EngineStatus(self.name, False, "Set TTS_PIPER_MODEL_PATH to a Bangla .onnx voice",
+                                "depends on voice", "MIT (engine); voice-specific")
+        return EngineStatus(self.name, True, f"voice={Path(self.model_path).name}", "depends on voice",
+                            "MIT (engine); voice-specific")
 
     def synthesize(self, text: str, out_path: Path, speed: float = 1.0) -> SynthesisResult:
         text = _check_text(text)

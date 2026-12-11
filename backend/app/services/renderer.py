@@ -236,7 +236,8 @@ class VideoRenderer:
             concat_inputs += ["-i", str(a)]
         ffmpeg.run_ffmpeg(
             concat_inputs
-            + ["-filter_complex", "".join(f"[{i}:a]" for i in range(len(scene_audio))) + f"concat=n={len(scene_audio)}:v=0:a=1[a]",
+            + ["-filter_complex",
+               "".join(f"[{i}:a]" for i in range(len(scene_audio))) + f"concat=n={len(scene_audio)}:v=0:a=1[a]",
                "-map", "[a]", "-c:a", "pcm_s16le", str(narration_path)]
         )
         timings: dict = {"narration_s": _since(t_stage)}
@@ -289,7 +290,8 @@ class VideoRenderer:
                 offset += plan[i - 1].duration
                 label = f"[x{i}]"
                 graph.append(
-                    f"{prev}[{i}:v]xfade=transition={xfade_name(scenes[i - 1].transition)}:duration={T:.3f}:offset={offset:.3f}{label}"
+                    f"{prev}[{i}:v]xfade=transition={xfade_name(scenes[i - 1].transition)}"
+                    f":duration={T:.3f}:offset={offset:.3f}{label}"
                 )
                 prev = label
             vlast = prev
@@ -353,6 +355,8 @@ class VideoRenderer:
             "subtitles_burned": bool(cues),
             "has_music": music_idx is not None,
         }
-        (self.work_dir / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
+        (self.work_dir / "manifest.json").write_text(
+            json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8"
+        )
         return RenderResult(output_path=output_path, srt_path=srt_path, ass_path=ass_path, total_duration=total,
                             manifest=manifest, timings=timings)

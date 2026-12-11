@@ -427,7 +427,9 @@ def step_media_production(project_id: uuid.UUID, *, actor_id: uuid.UUID | None =
             out = storage.project_dir("images", project_id) / f"scene_{sc['n']:02d}_{uuid.uuid4().hex[:8]}.png"
             t_item = time.perf_counter()
             try:
-                gen = images.generate(SceneImageRequest(project_id, sc["n"], sc["prompt"], sc["mood"], visual_style), out)
+                gen = images.generate(
+                    SceneImageRequest(project_id, sc["n"], sc["prompt"], sc["mood"], visual_style), out
+                )
             except ImageGenerationError as exc:
                 raise MediaError(f"Image generation failed for scene {sc['n']}: {exc}", code="image_failed") from exc
             timing["image_s"] = _elapsed(t_item, 2)

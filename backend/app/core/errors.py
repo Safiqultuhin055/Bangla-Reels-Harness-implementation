@@ -16,7 +16,8 @@ class AppError(Exception):
     status_code = 400
     code = "app_error"
 
-    def __init__(self, message: str, *, code: str | None = None, status_code: int | None = None, details: dict | None = None):
+    def __init__(self, message: str, *, code: str | None = None, status_code: int | None = None,
+                 details: dict | None = None):
         super().__init__(message)
         self.message = message
         if code:
@@ -59,11 +60,11 @@ def _body(code: str, message: str, details: dict | None = None) -> dict:
 
 def register_exception_handlers(app: FastAPI) -> None:
     @app.exception_handler(AppError)
-    async def _app_error(_: Request, exc: AppError):
+    async def _app_error(_: Request, exc: AppError) -> JSONResponse:
         return JSONResponse(status_code=exc.status_code, content=_body(exc.code, exc.message, exc.details))
 
     @app.exception_handler(StarletteHTTPException)
-    async def _http_error(_: Request, exc: StarletteHTTPException):
+    async def _http_error(_: Request, exc: StarletteHTTPException) -> JSONResponse:
         message = exc.detail if isinstance(exc.detail, str) else "Request failed"
         return JSONResponse(
             status_code=exc.status_code,
@@ -72,7 +73,7 @@ def register_exception_handlers(app: FastAPI) -> None:
         )
 
     @app.exception_handler(RequestValidationError)
-    async def _validation_error(_: Request, exc: RequestValidationError):
+    async def _validation_error(_: Request, exc: RequestValidationError) -> JSONResponse:
         errors = [
             {"loc": [str(p) for p in e.get("loc", [])], "msg": e.get("msg", ""), "type": e.get("type", "")}
             for e in exc.errors()
@@ -80,7 +81,7 @@ def register_exception_handlers(app: FastAPI) -> None:
         return JSONResponse(status_code=422, content=_body("validation_error", "Invalid request", {"errors": errors}))
 
     @app.exception_handler(Exception)
-    async def _unhandled(_: Request, exc: Exception):
+    async def _unhandled(_: Request, exc: Exception) -> JSONResponse:
         # Full detail goes to the server log only; the client gets a generic message.
         logger.exception("Unhandled error: %s", exc)
         return JSONResponse(status_code=500, content=_body("internal_error", "Internal server error"))
