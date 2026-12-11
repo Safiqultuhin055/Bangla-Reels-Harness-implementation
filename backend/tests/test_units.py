@@ -222,6 +222,19 @@ def test_cues_stay_inside_scene_and_srt_format(tmp_path):
     assert "PlayResX: 1080" in ass and "Style: Caption,Nirmala UI" in ass and "রাহাত" in ass
 
 
+def test_default_subtitle_font_exists_on_each_platform():
+    """Regression: the default was Nirmala UI everywhere, a font only Windows ships."""
+    import sys
+
+    from app.core.config import DEFAULT_SUBTITLE_FONT, Settings
+    from app.services.runtime_settings import RuntimeSettings
+
+    expected = "Nirmala UI" if sys.platform == "win32" else "Noto Sans Bengali"
+    assert expected == DEFAULT_SUBTITLE_FONT
+    assert Settings.model_fields["subtitle_font"].default == DEFAULT_SUBTITLE_FONT
+    assert RuntimeSettings().subtitle_font == DEFAULT_SUBTITLE_FONT
+
+
 def test_narration_fitter_applies_only_valid_fixes():
     import json as _json
 

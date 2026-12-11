@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.config import Settings, get_settings
+from app.core.config import DEFAULT_SUBTITLE_FONT, Settings, get_settings
 from app.models import ApplicationSetting
 
 LLM_PROVIDERS = ("ollama", "gemini")
@@ -32,7 +32,7 @@ class RuntimeSettings(BaseModel):
     image_provider: Literal["placeholder", "comfyui"] = "placeholder"
 
     default_render_quality: Literal["preview", "final"] = "final"
-    subtitle_font: str = "Nirmala UI"
+    subtitle_font: str = DEFAULT_SUBTITLE_FONT
     subtitle_font_size: int = Field(default=62, ge=24, le=120)
     show_onscreen_text: bool = True
     transition_seconds: float = Field(default=0.5, ge=0.0, le=1.5)

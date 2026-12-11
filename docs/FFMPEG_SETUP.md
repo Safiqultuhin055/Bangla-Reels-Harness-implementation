@@ -17,11 +17,11 @@ FFMPEG_PATH=C:\ffmpeg\bin\ffmpeg.exe
 FFPROBE_PATH=C:\ffmpeg\bin\ffprobe.exe
 ```
 
-Tested with FFmpeg 8.1.1 (gyan.dev full build).
+Tested with FFmpeg 8.1.1 (gyan.dev full build). CI also runs the render tests on Ubuntu with the distribution's `ffmpeg` package.
 
 ## Bangla subtitles
 
-Subtitles are burned in with libass and the **Nirmala UI** font, which ships with Windows 10 and 11 and includes Bengali glyphs. HarfBuzz shaping renders conjuncts correctly (প্রতিদিন, রান্না, ক্ষ). You can change the font in Settings (`subtitle_font`), but the font must contain Bengali glyphs, for example *Noto Sans Bengali*, *Hind Siliguri* or *Kalpurush*. **Do not** use Bijoy/ANSI fonts such as *TonnyBanglaMJ*: they are not Unicode and will show garbage.
+Subtitles are burned in with libass. The default font is **Nirmala UI** on Windows (it ships with Windows 10 and 11 and includes Bengali glyphs) and **Noto Sans Bengali** on Linux and macOS (on Debian/Ubuntu: `sudo apt install fonts-noto-core`). `SUBTITLE_FONT` in `backend/.env` overrides the default. HarfBuzz shaping renders conjuncts correctly (প্রতিদিন, রান্না, ক্ষ). You can change the font in Settings (`subtitle_font`), but the font must contain Bengali glyphs, for example *Noto Sans Bengali*, *Hind Siliguri* or *Kalpurush*. **Do not** use Bijoy/ANSI fonts such as *TonnyBanglaMJ*: they are not Unicode and will show garbage.
 
 There are two subtitle styles, both in an ASS file at 1080×1920 PlayRes:
 

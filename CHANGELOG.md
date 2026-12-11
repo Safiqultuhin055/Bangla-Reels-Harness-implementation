@@ -16,16 +16,19 @@ All notable changes to this project are documented here. The format follows [Kee
 - `CONTRIBUTING.md`, `SECURITY.md` and this changelog.
 - Dashboard shows the active text AI; Settings shows the provider choice and the Gemini voice option.
 - **Lint and pre-commit hooks.** `ruff` and `pre-commit` are pinned in `backend/requirements-dev.txt`, and the lint rules live in `backend/pyproject.toml`. `.pre-commit-config.yaml` runs file-hygiene checks, private-key detection, `ruff check` on `backend/` and gitleaks secret scanning. `.gitleaks.toml` allows only the test suite's throwaway login password. See CONTRIBUTING.md.
+- **Continuous integration.** `.github/workflows/ci.yml` runs on every push to `main` and every pull request, on Ubuntu: `ruff check` and the full pytest suite on Python 3.12 and 3.14 against a PostgreSQL 16 service with FFmpeg and Noto Sans Bengali installed (MMS voice tests skip without torch), the frontend `npm ci` + `npm run build` on Node 24, and a gitleaks scan with the repository's `.gitleaks.toml`. Each failing test, and the tail of any other failing step, becomes an error annotation (`.github/scripts/run-annotated.sh`), so a failure can be diagnosed without signing in to read the logs. A superseded run is cancelled, and the workflow token is read-only. The README shows the CI badge.
+- **Dependabot** (`.github/dependabot.yml`): weekly update pull requests for pip (`backend/`), npm (`frontend/`) and GitHub Actions, at most five open per ecosystem.
 
 ### Changed
 - The backend passes `ruff check`. Long lines were wrapped and missing type annotations added, with no behaviour change. New Alembic migrations use `str | None` annotations.
 - README rewritten with features, configuration, usage, project structure and limitations.
-- Test suite grew from 100 to 117 tests.
+- Test suite grew from 100 to 118 tests.
 - Tests pin their environment so a developer's local Ollama server or keys are never called.
 
 ### Fixed
 - The OpenAI client could not be constructed outside tests with `openai` 3.x (it rejected the `httpx.Timeout` object).
 - An approved story could not be edited after its video failed QA (resolved by Edit & re-approve).
+- The default subtitle font was *Nirmala UI* on every platform, but only Windows ships it. Linux and macOS now default to *Noto Sans Bengali*; `SUBTITLE_FONT` still overrides it, and `.env.example` no longer sets it.
 
 ## [1.0.0] - 2026-12-05
 

@@ -20,6 +20,7 @@ from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+from app.core.config import DEFAULT_SUBTITLE_FONT
 from app.services import ffmpeg
 from app.services.subtitles import SceneTimeline, build_cues, write_ass, write_srt
 
@@ -69,7 +70,7 @@ class RenderOptions:
     transition_seconds: float = 0.5
     music_path: Path | None = None
     music_volume: float = 0.15
-    font: str = "Nirmala UI"
+    font: str = DEFAULT_SUBTITLE_FONT
     font_size: int = 62
     show_onscreen_text: bool = True
     lead_in: float = 0.25

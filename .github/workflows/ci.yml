@@ -1,0 +1,150 @@
+# Continuous integration: backend tests, frontend build and a secret scan on every push to main and
+# every pull request. Failures are reported as error annotations (see .github/scripts/run-annotated.sh)
+# because annotations are public on a public repository, while the raw logs need a GitHub login.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# A newer push to the same branch or pull request cancels the run it supersedes.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        # The minimum in backend/pyproject.toml and the version the project is developed on.
+        python-version: ["3.12", "3.14"]
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: bangla_reels
+          POSTGRES_PASSWORD: ci-only # throwaway service container, never reachable outside the job
+          POSTGRES_DB: bangla_reels_test # tests/conftest.py refuses a database whose name lacks "_test"
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U bangla_reels -d bangla_reels_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      # tests/conftest.py reads TEST_DATABASE_URL and points DATABASE_URL at it as well.
+      TEST_DATABASE_URL: postgresql+psycopg://bangla_reels:ci-only@localhost:5432/bangla_reels_test
+      DATABASE_URL: postgresql+psycopg://bangla_reels:ci-only@localhost:5432/bangla_reels_test
+      # Dummy value; conftest.py sets its own. No AI keys are set: the suite uses FakeLLM/FakeTTS.
+      JWT_SECRET: ci-dummy-ci-dummy-ci-dummy-ci-dummy
+      # Linux has no Nirmala UI; fonts-noto-core (installed below) provides this Bengali font.
+      SUBTITLE_FONT: Noto Sans Bengali
+      PYTHONUNBUFFERED: "1"
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
+
+      - name: Install FFmpeg and a Bengali font
+        run: |
+          bash ../.github/scripts/run-annotated.sh "apt-get update" sudo apt-get update -q
+          bash ../.github/scripts/run-annotated.sh "apt-get install" \
+            sudo apt-get install -y -q --no-install-recommends ffmpeg fontconfig fonts-noto-core fonts-dejavu-core
+          ffmpeg -hide_banner -version | head -n 1
+          if ! fc-list : family | grep -q "Noto Sans Bengali"; then
+            echo "::error title=Bengali font missing::fc-list does not list Noto Sans Bengali"
+            exit 1
+          fi
+
+      # The optional local TTS stack (requirements-tts.txt: torch + transformers) is not installed;
+      # tests/test_tts_mms.py skips itself without it.
+      - name: Install Python dependencies
+        run: >-
+          bash ../.github/scripts/run-annotated.sh "pip install (Python ${{ matrix.python-version }})"
+          python -m pip install -r requirements-dev.txt
+
+      - name: Lint (ruff)
+        if: matrix.python-version == '3.12'
+        run: python -m ruff check --output-format=github .
+
+      - name: Test (pytest)
+        run: >-
+          bash ../.github/scripts/run-annotated.sh "pytest (Python ${{ matrix.python-version }})"
+          python -m pytest -q -ra
+
+  frontend:
+    name: Frontend build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: bash ../.github/scripts/run-annotated.sh "npm ci" npm ci
+
+      - name: Type-check and build
+        run: bash ../.github/scripts/run-annotated.sh "npm run build" npm run build
+
+  secrets:
+    name: Secret scan (gitleaks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read # the action lists a pull request's commits
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # v3 runs on Node 24 (v2 needs Node 20, which GitHub-hosted runners no longer have).
+      - uses: gitleaks/gitleaks-action@v3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Same version as the pre-commit hook; .gitleaks.toml uses [[allowlists]], which the
+          # action's default (8.24.3) does not understand.
+          GITLEAKS_VERSION: 8.30.1
+          GITLEAKS_CONFIG: .gitleaks.toml
+          # Commenting on a pull request needs pull-requests: write; findings are annotated below.
+          GITLEAKS_ENABLE_COMMENTS: "false"
+
+      # The report is redacted; only rule, file, line and commit are published.
+      - name: Annotate findings
+        if: failure() && hashFiles('results.sarif') != ''
+        run: |
+          jq -r '.runs[0].results[]
+            | (.locations[0].physicalLocation) as $loc
+            | "::error file=\($loc.artifactLocation.uri),line=\($loc.region.startLine),title=gitleaks \(.ruleId)::"
+              + "Possible secret (rule \(.ruleId)) in commit \(.partialFingerprints.commitSha). "
+              + "Rotate it if it is real; otherwise extend the allowlist in .gitleaks.toml."' results.sarif \
+            | head -n 10

@@ -1,0 +1,2 @@
+# Shell scripts run on the Linux CI runners and in Git Bash; a CRLF checkout would break them.
+*.sh text eol=lf

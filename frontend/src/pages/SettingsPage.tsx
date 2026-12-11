@@ -286,7 +286,7 @@ export default function SettingsPage() {
                 <option value="preview">Preview 540×960 (fast)</option>
               </select>
             </Field>
-            <Field label="Subtitle font" hint="Must contain Bengali glyphs (Nirmala UI ships with Windows)">
+            <Field label="Subtitle font" hint="Must contain Bengali glyphs: Nirmala UI on Windows, Noto Sans Bengali on Linux">
               <input className="input" disabled={ro} value={form.subtitle_font} onChange={(e) => set('subtitle_font', e.target.value)} />
             </Field>
             <Field label={`Subtitle size: ${form.subtitle_font_size}px`}>

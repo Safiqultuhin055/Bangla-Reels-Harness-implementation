@@ -12,6 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+from app.core.config import DEFAULT_SUBTITLE_FONT
 from app.services.bangla import split_caption_chunks
 
 
@@ -86,7 +87,7 @@ def write_srt(cues: list[Cue], path: Path) -> Path:
     return path
 
 
-def write_ass(cues: list[Cue], path: Path, *, font: str = "Nirmala UI", font_size: int = 62,
+def write_ass(cues: list[Cue], path: Path, *, font: str = DEFAULT_SUBTITLE_FONT, font_size: int = 62,
               width: int = 1080, height: int = 1920) -> Path:
     onscreen_size = int(font_size * 1.1)
     header = f"""[Script Info]

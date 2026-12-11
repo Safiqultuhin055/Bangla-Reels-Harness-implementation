@@ -8,6 +8,7 @@ overridden from the database via ``app.services.runtime_settings``.
 from __future__ import annotations
 
 import shutil
+import sys
 from functools import lru_cache
 from pathlib import Path
 
@@ -18,6 +19,10 @@ BACKEND_DIR = Path(__file__).resolve().parents[2]
 REPO_ROOT = BACKEND_DIR.parent
 
 PLACEHOLDER_MARKER = "CHANGE_ME"
+
+# A subtitle font with Bengali glyphs that the OS provides: Nirmala UI ships with Windows 10/11;
+# elsewhere Noto Sans Bengali (Debian/Ubuntu package fonts-noto-core).
+DEFAULT_SUBTITLE_FONT = "Nirmala UI" if sys.platform == "win32" else "Noto Sans Bengali"
 
 
 class Settings(BaseSettings):
@@ -81,7 +86,7 @@ class Settings(BaseSettings):
     comfyui_workflow_path: str = ""
     comfyui_timeout_seconds: float = 300.0
 
-    subtitle_font: str = "Nirmala UI"
+    subtitle_font: str = DEFAULT_SUBTITLE_FONT
 
     rate_limit_login_per_minute: int = 10
     rate_limit_ai_per_hour: int = 60
