@@ -142,6 +142,8 @@ def test_render_preview_and_validate(tmp_path):
     assert abs(info.duration - result.total_duration) < 0.3
     assert result.manifest["scene_order"] == list(range(1, 8)) and result.manifest["has_music"]
     assert result.manifest["scenes"][3]["tempo"] > 1.0
+    assert {"narration_s", "clips_s", "compose_s"} <= set(result.timings)
+    assert [t["scene"] for t in result.timings["scenes"]] == list(range(1, 8))
 
     expect = VideoExpectations(width=540, height=960, planned_duration=60, timeline_duration=result.total_duration)
     report = FinalVideoQAAgent().run(result.output_path, expect, result.manifest, result.srt_path)

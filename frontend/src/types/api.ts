@@ -327,6 +327,35 @@ export interface AuditOut {
   actor_email: string | null
   created_at: string
   project_title: string | null
+  /** Wall-clock seconds of the pipeline step this entry records (null for other events). */
+  duration_s?: number | null
+}
+
+/** Seconds one scene took inside a step; null means its image / voice was reused. */
+export interface SceneTiming {
+  scene: number
+  image_s?: number | null
+  voice_s?: number | null
+  clip_s?: number | null
+}
+
+/** Sub-stage seconds of a step, e.g. narration_s / clips_s / compose_s for a render. */
+export interface StepSubTimings {
+  scenes?: SceneTiming[]
+  [stage: string]: number | SceneTiming[] | undefined
+}
+
+export interface StepTiming {
+  step: 'story' | 'scenes' | 'story_qa' | 'media' | 'render' | 'video_qa'
+  label: string
+  duration_s: number
+  at: string
+  details: { timings?: StepSubTimings; quality?: string; [key: string]: unknown }
+}
+
+export interface ProjectTimings {
+  steps: StepTiming[]
+  total_s: number
 }
 
 export interface StoryVersion {

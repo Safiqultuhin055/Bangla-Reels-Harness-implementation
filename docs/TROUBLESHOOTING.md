@@ -63,5 +63,6 @@
 ## Where to look
 
 - **Backend log:** the uvicorn console (one line per request, plus job errors with tracebacks).
-- **Project → History tab:** AI calls (tokens, latency, errors), the audit trail, and story versions.
+- **Project → History tab:** AI calls (tokens, latency, errors), the audit trail (pipeline steps show how long they took), and story versions.
+- **Project → Overview → Time breakdown** (or `GET /projects/{id}/timings`): seconds per step, per scene and per render stage. The backend log has the same as one `timing step=…` line per step.
 - **Failed render artefacts:** `media\temp\<project>\<render>\` (kept on failure; deleted after a successful validation).

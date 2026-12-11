@@ -7,6 +7,7 @@ Pipeline
 3. clips     - one H.264 clip per scene from its still image with a Ken Burns move (zoompan).
 4. compose   - xfade transitions, burned-in ASS subtitles (libass, Bangla shaping via HarfBuzz),
                narration + optional background music with side-chain ducking, H.264/AAC MP4.
+Wall-clock seconds of stages 2-4 (and of each scene clip) are returned in RenderResult.timings.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ from __future__ import annotations
 import json
 import logging
 import shutil
+import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -97,6 +99,11 @@ class RenderResult:
     ass_path: Path
     total_duration: float
     manifest: dict = field(default_factory=dict)
+    timings: dict = field(default_factory=dict)  # wall-clock seconds per stage (see render())
+
+
+def _since(start: float) -> float:
+    return round(time.perf_counter() - start, 2)
 
 
 def xfade_name(transition: str) -> str:
@@ -205,6 +212,7 @@ class VideoRenderer:
 
         # ---- narration track -------------------------------------------------------
         progress(6, "Preparing narration audio")
+        t_stage = time.perf_counter()
         scene_audio: list[Path] = []
         for s, ps in zip(scenes, plan, strict=True):
             out = self.work_dir / f"audio_{s.scene_number:02d}.wav"
@@ -231,10 +239,13 @@ class VideoRenderer:
             + ["-filter_complex", "".join(f"[{i}:a]" for i in range(len(scene_audio))) + f"concat=n={len(scene_audio)}:v=0:a=1[a]",
                "-map", "[a]", "-c:a", "pcm_s16le", str(narration_path)]
         )
+        timings: dict = {"narration_s": _since(t_stage)}
         progress(15, "Narration ready")
 
         # ---- per-scene clips ---------------------------------------------------------
+        t_stage = time.perf_counter()
         clips: list[Path] = []
+        clip_timings: list[dict] = []
         sw, sh = int(w * p["prescale"]) // 2 * 2, int(h * p["prescale"]) // 2 * 2
         for idx, (s, ps) in enumerate(zip(scenes, plan, strict=True)):
             clip_len = ps.duration + (T if idx < len(scenes) - 1 else 0.0)
@@ -247,14 +258,19 @@ class VideoRenderer:
                 "format=yuv420p",
             ])
             clip = self.work_dir / f"clip_{s.scene_number:02d}.mp4"
+            t_clip = time.perf_counter()
             ffmpeg.run_ffmpeg([
                 "-i", str(s.image_path), "-vf", vf, "-frames:v", str(frames), "-r", str(fps),
                 "-c:v", "libx264", "-preset", p["clip_preset"], "-crf", str(p["clip_crf"]), "-an", str(clip),
             ])
             clips.append(clip)
+            clip_timings.append({"scene": s.scene_number, "clip_s": _since(t_clip)})
             progress(15 + int(55 * (idx + 1) / len(scenes)), f"Rendered scene {s.scene_number}/{len(scenes)}")
 
+        timings["clips_s"] = _since(t_stage)
+
         # ---- final composition ----------------------------------------------------------
+        t_stage = time.perf_counter()
         inputs: list[str] = []
         for c in clips:
             inputs += ["-i", str(c)]
@@ -315,6 +331,8 @@ class VideoRenderer:
         )
         output_path.parent.mkdir(parents=True, exist_ok=True)
         shutil.move(str(tmp_out), output_path)
+        timings["compose_s"] = _since(t_stage)
+        timings["scenes"] = clip_timings
         progress(97, "Render complete")
 
         manifest = {
@@ -336,4 +354,5 @@ class VideoRenderer:
             "has_music": music_idx is not None,
         }
         (self.work_dir / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False), encoding="utf-8")
-        return RenderResult(output_path=output_path, srt_path=srt_path, ass_path=ass_path, total_duration=total, manifest=manifest)
+        return RenderResult(output_path=output_path, srt_path=srt_path, ass_path=ass_path, total_duration=total,
+                            manifest=manifest, timings=timings)

@@ -65,8 +65,15 @@
 
 | Operation | Time |
 |---|---|
-| Preview render (540×960, 60 s, 7 scenes) | ~6 s |
-| MMS Bangla TTS | real-time factor ≈ 0.27 (13 s of audio in ~3.5 s); first model load ~50 s including download |
-| Full test suite | ~70 s |
+| Preview render (540×960, 60 s, 7 scenes) | ~15–18 s: narration mix ~1.5 s, 7 scene clips ~5 s (0.5–0.9 s each), final compose ~9–11 s |
+| Final render (1080×1920) | ~78–92 s: narration mix ~2 s, 7 scene clips ~28–39 s (2.3–7.7 s each), final compose ~49–51 s |
+| Video QA (includes a full decode) | preview ~1–1.7 s, final ~3.6–4.7 s |
+| Placeholder image | ~0.65 s per scene |
+| MMS Bangla TTS (cached model, CPU) | 3–8.5 s per scene, ≈ 0.8 s of compute per second of audio; model load 10–57 s |
+| Full test suite (117 tests) | ~2.5–6 min, depending on machine load |
 
-A final 1080×1920 render takes longer than the preview. Run one from the UI to see the time on your machine.
+Every step records its own wall-clock time (see *Per-step timings* below), so these numbers can be re-checked on any machine from **Overview → Time breakdown**. The final compose (xfade + burned subtitles + x264 `medium`) is the largest single cost, followed by the per-scene Ken Burns clips.
+
+### Per-step timings
+
+Each pipeline step writes `details.duration_s` (seconds, 1 decimal) into the audit entry it already records (`story.generated`, `storyboard.generated`, `qa.completed`, `media.generated`, `render.completed`, `video.validated`); sub-timings (2 decimals) are in `details.timings`. Timing uses `time.perf_counter()` only, so no database session is held during the measured work. `GET /projects/{id}/timings` returns the latest run of each step, and each step logs one `timing step=… duration_s=…` line.

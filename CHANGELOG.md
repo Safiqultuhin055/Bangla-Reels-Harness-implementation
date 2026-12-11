@@ -9,6 +9,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - **Gemini voice engine** (`TTS_ENGINE=gemini`). Natural Bangla narration. Only the narration is sent (style prompts were sometimes read aloud), audio that is implausibly long is rejected, speed is applied with FFmpeg, and a used-up daily quota fails fast with a clear message.
 - **Narration fitter agent.** After the Scene Director, narration over a scene's word budget is rewritten by one small request, checked by counting words, instead of failing Story QA and regenerating the whole storyboard.
 - **Live narration word budget.** The scene editor counts narration words as you type against the scene's budget: amber when the voice may be sped up, red when Story QA will fail and the video would overrun. Each storyboard card shows its count, and the Approval tab warns (without blocking) when a scene is over its limit. Scene payloads carry `word_count`, `word_budget_min`, `word_budget_max` and `word_hard_limit`; Story QA and the editor use the same limit (`narration_hard_limit`), so they cannot disagree.
+- **Per-step timings.** Every pipeline step stores its wall-clock duration in its audit entry (`details.duration_s`), with sub-timings in `details.timings`: scene director vs. narration fitter, per-scene image and voice seconds, and render stages (narration mix, per-scene clips, final compose). A new `render.completed` audit entry records the render. `GET /projects/{id}/timings` returns the latest run of each step plus a total; the Overview tab shows a **Time breakdown** card and the History tab shows a duration chip on timed entries. Each step also logs a one-line `timing step=…` summary.
 - **Edit & re-approve** (`POST /projects/{id}/reopen`). Reopens a finished or failed approved story as a new unapproved version. Voices and images of unchanged scenes are carried over.
 - Clearer Video QA failure message that names the scenes which overran their slot.
 - `docs/TECHNICAL_INFOGRAPHIC.html`, a one-page visual overview.
@@ -17,7 +18,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Changed
 - README rewritten with features, configuration, usage, project structure and limitations.
-- Test suite grew from 100 to 116 tests.
+- Test suite grew from 100 to 117 tests.
 - Tests pin their environment so a developer's local Ollama server or keys are never called.
 
 ### Fixed

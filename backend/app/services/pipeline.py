@@ -6,6 +6,8 @@ re-run QA, regenerate media, re-render). Pattern for every step:
   -> short DB transaction (persist results, logs, audit).
 The database is the source of truth for story/scene content, so human edits made while the
 workflow waits for approval are picked up automatically.
+Each step stores its wall-clock duration in the audit record it writes (details["duration_s"],
+sub-timings in details["timings"]); see TIMED_STEPS.
 """
 
 from __future__ import annotations
@@ -13,6 +15,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import shutil
+import time
 import uuid
 from datetime import UTC, datetime
 
@@ -63,6 +66,15 @@ STORY_FIELDS = (
 SCENE_FIELDS = (
     "description", "visual_prompt", "character_description", "camera_direction", "lighting",
     "mood", "narration", "subtitle_text", "transition",
+)
+# (step, audit action carrying details["duration_s"], label) in pipeline order; read by GET /projects/{id}/timings.
+TIMED_STEPS: tuple[tuple[str, str, str], ...] = (
+    ("story", "story.generated", "Story generation"),
+    ("scenes", "storyboard.generated", "Scene direction"),
+    ("story_qa", "qa.completed", "Story QA"),
+    ("media", "media.generated", "Media production"),
+    ("render", "render.completed", "Render"),
+    ("video_qa", "video.validated", "Video QA"),
 )
 
 
@@ -148,6 +160,16 @@ def _llm(rt: RuntimeSettings):  # noqa: ANN202
     return get_dependencies().llm_factory(rt)
 
 
+def _elapsed(start: float, ndigits: int = 1) -> float:
+    """Wall-clock seconds since `start` (a time.perf_counter() value)."""
+    return round(time.perf_counter() - start, ndigits)
+
+
+def _log_timing(step: str, project_id: uuid.UUID, duration: float, timings: dict | None = None) -> None:
+    parts = "".join(f" {k}={v}" for k, v in (timings or {}).items() if isinstance(v, int | float))
+    logger.info("timing step=%s project=%s duration_s=%.1f%s", step, project_id, duration, parts)
+
+
 def has_approval(db: Session, project: Project) -> bool:
     if project.current_story_id is None:
         return False
@@ -162,6 +184,7 @@ def has_approval(db: Session, project: Project) -> bool:
 def step_generate_story(project_id: uuid.UUID, *, feedback: str | None = None, base_draft_id: uuid.UUID | None = None,
                         actor_id: uuid.UUID | None = None) -> uuid.UUID:
     revising = bool(feedback)
+    t0 = time.perf_counter()
     with session_scope() as db:
         project = load_project(db, project_id)
         rt = load_runtime_settings(db)
@@ -200,8 +223,12 @@ def step_generate_story(project_id: uuid.UUID, *, feedback: str | None = None, b
         project.status_message = f"Story v{version} written; directing scenes"
         project.progress = 35
         _log_ai(db, project_id, draft.id, agent.name, rt.llm_model, result=result)
-        audit.record(db, "story.generated", f"Story v{version} generated", project_id=project_id, actor_id=actor_id)
-        return draft.id
+        duration = _elapsed(t0)
+        audit.record(db, "story.generated", f"Story v{version} generated", project_id=project_id, actor_id=actor_id,
+                     details={"duration_s": duration})
+        draft_id = draft.id
+    _log_timing("story", project_id, duration)
+    return draft_id
 
 
 def step_clone_draft(project_id: uuid.UUID, from_draft_id: uuid.UUID, feedback: str | None,
@@ -227,6 +254,7 @@ def step_clone_draft(project_id: uuid.UUID, from_draft_id: uuid.UUID, feedback: 
 # --------------------------------------------------------------------------- Agent 2
 def step_direct_scenes(project_id: uuid.UUID, draft_id: uuid.UUID, *, feedback: str | None = None,
                        actor_id: uuid.UUID | None = None) -> None:
+    t0 = time.perf_counter()
     with session_scope() as db:
         project = load_project(db, project_id)
         draft = db.get(StoryDraft, draft_id)
@@ -240,23 +268,27 @@ def step_direct_scenes(project_id: uuid.UUID, draft_id: uuid.UUID, *, feedback: 
 
     llm = _llm(rt)
     agent = SceneDirectorAgent(llm, temperature=max(rt.llm_temperature - 0.1, 0.2))
+    t_step = time.perf_counter()
     try:
         timed, result = agent.run(story, slots, feedback=feedback)
     except LLMError as exc:
         with session_scope() as db:
             _log_ai(db, project_id, draft_id, agent.name, rt.llm_model, error=exc)
         raise
+    timings: dict = {"scene_director_s": _elapsed(t_step, 2)}
 
     # Targeted fix for the most common failure: narration longer than its scene's time slot.
     fitter, fit, fit_error = NarrationFitterAgent(llm), None, None
     if fitter.overlong(timed):
         with session_scope() as db:
             load_project(db, project_id).status_message = "Shortening narration that is too long for its scene"
+        t_step = time.perf_counter()
         try:
             timed, fit = fitter.run(story, timed)
         except LLMError as exc:  # not fatal: Story QA will still flag the long lines
             logger.warning("Narration fitter failed: %s", exc.message)
             fit_error = exc
+        timings["narration_fitter_s"] = _elapsed(t_step, 2)
 
     with session_scope() as db:
         draft = db.get(StoryDraft, draft_id)
@@ -272,8 +304,9 @@ def step_direct_scenes(project_id: uuid.UUID, draft_id: uuid.UUID, *, feedback: 
         project.status_message = "Storyboard ready; running quality checks"
         project.progress = max(project.progress, 65)
         _log_ai(db, project_id, draft_id, agent.name, rt.llm_model, result=result)
+        duration = _elapsed(t0)
         audit.record(db, "storyboard.generated", f"7 scenes generated for story v{draft.version}",
-                     project_id=project_id, actor_id=actor_id)
+                     project_id=project_id, actor_id=actor_id, details={"duration_s": duration, "timings": timings})
         for fit_result in (fit.results if fit else []):
             _log_ai(db, project_id, draft_id, fitter.name, rt.llm_model, result=fit_result)
         if fit_error is not None:
@@ -281,11 +314,14 @@ def step_direct_scenes(project_id: uuid.UUID, draft_id: uuid.UUID, *, feedback: 
         if fit and fit.summary():
             audit.record(db, "storyboard.narration_fitted", fit.summary(), project_id=project_id, actor_id=actor_id,
                          details={"fixed": {str(k): v for k, v in fit.fixed.items()},
-                                  "still_too_long": fit.still_too_long})
+                                  "still_too_long": fit.still_too_long,
+                                  "duration_s": round(timings["narration_fitter_s"], 1)})
+    _log_timing("scenes", project_id, duration, timings)
 
 
 # --------------------------------------------------------------------------- Agent 3
 def step_story_qa(project_id: uuid.UUID, draft_id: uuid.UUID, actor_id: uuid.UUID | None = None) -> dict:
+    t0 = time.perf_counter()
     with session_scope() as db:
         project = load_project(db, project_id)
         draft = db.get(StoryDraft, draft_id)
@@ -310,9 +346,11 @@ def step_story_qa(project_id: uuid.UUID, draft_id: uuid.UUID, actor_id: uuid.UUI
             _log_ai(db, project_id, draft_id, agent.name, rt.llm_model, result=llm_result)
         elif llm is not None and llm_error:
             _log_ai(db, project_id, draft_id, agent.name, rt.llm_model, error=LLMError(llm_error))
+        duration = _elapsed(t0)
         audit.record(db, "qa.completed", f"QA {'passed' if report['passed'] else 'failed'} "
                      f"(score {report['overall_score']})", project_id=project_id, actor_id=actor_id,
-                     details={"passed": report["passed"], "score": report["overall_score"]})
+                     details={"passed": report["passed"], "score": report["overall_score"], "duration_s": duration})
+    _log_timing("story_qa", project_id, duration)
     return report
 
 
@@ -340,6 +378,7 @@ def _text_hash(engine: str, voice: str, speed: float, text: str) -> str:
 
 def step_media_production(project_id: uuid.UUID, *, actor_id: uuid.UUID | None = None,
                           regenerate_images: bool = False, regenerate_voice: bool = False) -> dict:
+    t0 = time.perf_counter()
     with session_scope() as db:
         project = load_project(db, project_id)
         if not has_approval(db, project):
@@ -374,8 +413,11 @@ def step_media_production(project_id: uuid.UUID, *, actor_id: uuid.UUID | None =
     done = 0
     summary = {"images_generated": 0, "images_reused": 0, "voices_generated": 0, "voices_reused": 0,
                "image_provider": images.name, "tts_engine": st.name, "warnings": []}
+    scene_timings: list[dict] = []  # per scene: seconds spent generating its image / voice (None = reused)
 
     for sc in sorted(scenes, key=lambda x: x["n"]):
+        timing: dict = {"scene": sc["n"], "image_s": None, "voice_s": None}
+        scene_timings.append(timing)
         # ---- image
         kept = image_keep.get(sc["id"])
         if kept and storage.resolve(kept).exists():
@@ -383,10 +425,12 @@ def step_media_production(project_id: uuid.UUID, *, actor_id: uuid.UUID | None =
         else:
             progress(int(100 * done / total), f"Generating image for scene {sc['n']}/{len(scenes)}")
             out = storage.project_dir("images", project_id) / f"scene_{sc['n']:02d}_{uuid.uuid4().hex[:8]}.png"
+            t_item = time.perf_counter()
             try:
                 gen = images.generate(SceneImageRequest(project_id, sc["n"], sc["prompt"], sc["mood"], visual_style), out)
             except ImageGenerationError as exc:
                 raise MediaError(f"Image generation failed for scene {sc['n']}: {exc}", code="image_failed") from exc
+            timing["image_s"] = _elapsed(t_item, 2)
             with session_scope() as db:
                 db.execute(update(MediaAsset).where(MediaAsset.scene_id == sc["id"],
                                                     MediaAsset.asset_type == AssetType.IMAGE.value)
@@ -409,10 +453,12 @@ def step_media_production(project_id: uuid.UUID, *, actor_id: uuid.UUID | None =
         else:
             progress(int(100 * done / total), f"Synthesizing Bangla voice for scene {sc['n']}/{len(scenes)}")
             out = storage.project_dir("audio", project_id) / f"scene_{sc['n']:02d}_{uuid.uuid4().hex[:8]}.wav"
+            t_item = time.perf_counter()
             try:
                 res = tts.synthesize(sc["narration"], out, rt.tts_speed)
             except TTSError as exc:
                 raise MediaError(f"Voice generation failed for scene {sc['n']}: {exc}", code="tts_failed") from exc
+            timing["voice_s"] = _elapsed(t_item, 2)
             if res.duration < 0.3:
                 raise MediaError(f"Voice for scene {sc['n']} is too short ({res.duration:.2f}s)", code="tts_invalid")
             if res.duration > sc["duration"] * 1.25:
@@ -428,19 +474,24 @@ def step_media_production(project_id: uuid.UUID, *, actor_id: uuid.UUID | None =
             summary["voices_generated"] += 1
         done += 1
 
+    timings = {"images_s": round(sum(t["image_s"] or 0.0 for t in scene_timings), 2),
+               "voices_s": round(sum(t["voice_s"] or 0.0 for t in scene_timings), 2), "scenes": scene_timings}
     with session_scope() as db:
         project = load_project(db, project_id)
         project.status = ProjectStatus.MEDIA_READY.value
         project.progress = 100
         warn = f" ({len(summary['warnings'])} warning(s))" if summary["warnings"] else ""
         project.status_message = f"Media ready: {len(scenes)} images, {len(scenes)} voice tracks{warn}"
+        duration = _elapsed(t0)
         audit.record(db, "media.generated", project.status_message, project_id=project_id, actor_id=actor_id,
-                     details=summary)
+                     details={**summary, "duration_s": duration, "timings": timings})
+    _log_timing("media", project_id, duration, timings)
     return summary
 
 
 # --------------------------------------------------------------------------- rendering
 def step_render(project_id: uuid.UUID, quality: str | None = None, *, actor_id: uuid.UUID | None = None) -> uuid.UUID:
+    t0 = time.perf_counter()
     with session_scope() as db:
         project = load_project(db, project_id)
         if not has_approval(db, project):
@@ -517,11 +568,18 @@ def step_render(project_id: uuid.UUID, quality: str | None = None, *, actor_id: 
         db.execute(update(VideoRender).where(VideoRender.id == render_id).values(
             status=RenderStatus.VALIDATING.value, relative_path=storage.to_relative(out_path),
             render_manifest=manifest, progress=97))
+        duration = _elapsed(t0)
+        audit.record(db, "render.completed", f"{quality} render finished ({result.total_duration:.1f}s video)",
+                     project_id=project_id, actor_id=actor_id,
+                     details={"render_id": str(render_id), "quality": quality, "duration_s": duration,
+                              "timings": result.timings})
+    _log_timing("render", project_id, duration, result.timings)
     return render_id
 
 
 # --------------------------------------------------------------------------- Agent 6
 def step_video_qa(render_id: uuid.UUID, actor_id: uuid.UUID | None = None) -> dict:
+    t0 = time.perf_counter()
     with session_scope() as db:
         render = db.get(VideoRender, render_id)
         if render is None or not render.relative_path:
@@ -571,8 +629,11 @@ def step_video_qa(render_id: uuid.UUID, actor_id: uuid.UUID | None = None) -> di
         else:
             project.status = ProjectStatus.FAILED.value
             project.status_message = render.error or "Video QA failed"
+        duration = _elapsed(t0)
         audit.record(db, "video.validated", project.status_message, project_id=project_id, actor_id=actor_id,
-                     details={"render_id": str(render_id), "passed": passed})
+                     details={"render_id": str(render_id), "passed": passed, "quality": render.quality,
+                              "duration_s": duration})
+    _log_timing("video_qa", project_id, duration)
     if passed:
         shutil.rmtree(storage.media_root() / "temp" / str(project_id) / str(render_id), ignore_errors=True)
     return report
@@ -596,7 +657,7 @@ def render_and_validate(project_id: uuid.UUID, quality: str | None = None, actor
 
 
 __all__ = [
-    "MediaError", "PipelineError", "RenderQuality", "current_draft", "has_approval", "load_project",
+    "TIMED_STEPS", "MediaError", "PipelineError", "RenderQuality", "current_draft", "has_approval", "load_project",
     "render_and_validate", "scene_dicts", "set_state", "step_clone_draft", "step_direct_scenes",
     "step_generate_story", "step_media_production", "step_render", "step_story_qa", "step_video_qa", "story_dict",
 ]

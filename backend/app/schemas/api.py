@@ -309,6 +309,20 @@ class AuditOut(ORM):
     actor_email: str | None = None
     created_at: datetime
     project_title: str | None = None
+    duration_s: float | None = None  # wall-clock seconds of the pipeline step this entry records
+
+
+class StepTiming(BaseModel):
+    step: str
+    label: str
+    duration_s: float
+    at: datetime
+    details: dict[str, Any]  # the step's audit details; sub-timings (seconds) under "timings"
+
+
+class ProjectTimings(BaseModel):
+    steps: list[StepTiming]  # most recent timed run of each step, in pipeline order
+    total_s: float
 
 
 class ProjectHistory(BaseModel):

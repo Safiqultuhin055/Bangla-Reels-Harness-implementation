@@ -11,6 +11,7 @@ import type {
   ProjectHistory,
   ProjectList,
   ProjectStatusOut,
+  ProjectTimings,
   ProjectUpdate,
   RenderQuality,
   SceneOut,
@@ -187,6 +188,7 @@ export const api = {
     post<ProjectDetail>(`/projects/${id}/duplicate`, {}, { include_story: includeStory }),
   projectStatus: (id: string) => get<ProjectStatusOut>(`/projects/${id}/status`),
   projectHistory: (id: string) => get<ProjectHistory>(`/projects/${id}/history`),
+  projectTimings: (id: string) => get<ProjectTimings>(`/projects/${id}/timings`),
 
   // workflow
   generateStory: (id: string) => post<JobAccepted>(`/projects/${id}/generate-story`),

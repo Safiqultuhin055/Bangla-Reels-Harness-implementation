@@ -124,7 +124,7 @@ Most model, voice, render and subtitle options can also be changed at runtime in
 4. **Review.** Read and edit the Story and Storyboard tabs. The scene editor counts narration words as you type; red means the line is too long for its scene (Story QA will fail and the video would overrun). The QA report lists anything it flagged.
 5. **Decide** in the Approval tab: *Approve*, *Reject*, or *Request revision* with a note (whole story, or scenes only).
 6. **Optional media.** Upload an image per scene and a music track you have the rights to.
-7. **Wait for the render.** Media, FFmpeg and Video QA run automatically. The project becomes `completed`.
+7. **Wait for the render.** Media, FFmpeg and Video QA run automatically. The project becomes `completed`. The Overview tab's **Time breakdown** shows how long each step took (per-scene image/voice and render stages included).
 8. **Download** the MP4 from the Video tab.
 
 If Video QA fails because of the content (for example a narration longer than its scene), the error names the scenes involved. Use **Edit & re-approve**, shorten them and approve again.

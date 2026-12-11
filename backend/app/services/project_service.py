@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 
 from sqlalchemy import func, inspect, or_, select
 from sqlalchemy.orm import Session
@@ -11,6 +12,7 @@ from app.core.errors import InvalidStateError
 from app.core.security import create_media_token
 from app.models import (
     Approval,
+    AuditLog,
     MediaAsset,
     Project,
     Scene,
@@ -28,15 +30,17 @@ from app.schemas.api import (
     ProjectDetail,
     ProjectStatusOut,
     ProjectSummary,
+    ProjectTimings,
     RenderOut,
     SceneOut,
     SceneUpdate,
+    StepTiming,
     StoryOut,
     StoryUpdate,
 )
 from app.services import audit
 from app.services.bangla import bengali_ratio
-from app.services.pipeline import SCENE_FIELDS, STORY_FIELDS, has_approval
+from app.services.pipeline import SCENE_FIELDS, STORY_FIELDS, TIMED_STEPS, has_approval
 
 API_PREFIX = "/api/v1"
 
@@ -257,6 +261,25 @@ def approval_history(db: Session, project_id: uuid.UUID) -> list[ApprovalOut]:
                     created_at=a.created_at)
         for a, version in rows
     ]
+
+
+def step_timings(db: Session, project: Project) -> ProjectTimings:
+    """Wall-clock duration of the most recent timed run of each pipeline step (steps not run yet are omitted)."""
+    meta = {action: (step, label) for step, action, label in TIMED_STEPS}
+    rows = db.execute(
+        select(AuditLog.action, AuditLog.details, AuditLog.created_at)
+        .where(AuditLog.project_id == project.id, AuditLog.action.in_(meta), AuditLog.details.has_key("duration_s"))
+        .order_by(AuditLog.created_at.desc())
+    ).all()
+    latest: dict[str, tuple[dict, datetime]] = {}
+    for action, details, at in rows:  # newest first
+        latest.setdefault(action, (details, at))
+    steps = [
+        StepTiming(step=step, label=label, duration_s=float(latest[action][0]["duration_s"]), at=latest[action][1],
+                   details=latest[action][0])
+        for step, action, label in TIMED_STEPS if action in latest
+    ]
+    return ProjectTimings(steps=steps, total_s=round(sum(s.duration_s for s in steps), 1))
 
 
 # --------------------------------------------------------------------------- human edits

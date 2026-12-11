@@ -1,8 +1,8 @@
-import { RefreshCw } from 'lucide-react'
+import { RefreshCw, Timer } from 'lucide-react'
 import { Button, Card, ErrorBanner, PassFail, Skeleton } from '../../components/ui'
 import { useAsync } from '../../hooks/useAsync'
 import { api } from '../../services/api'
-import { formatDate } from '../../utils/format'
+import { formatDate, formatSeconds } from '../../utils/format'
 import type { TabProps } from './ProjectPage'
 
 export default function HistoryTab({ project }: TabProps) {
@@ -113,7 +113,15 @@ export default function HistoryTab({ project }: TabProps) {
                 {data.audit.map((a) => (
                   <li key={a.id} className="relative">
                     <span className="absolute top-1.5 -left-[25px] h-2.5 w-2.5 rounded-full bg-brand-500 ring-4 ring-white dark:ring-slate-900" />
-                    <p className="bn text-sm">{a.message || a.action}</p>
+                    <p className="bn text-sm">
+                      {a.message || a.action}
+                      {a.duration_s != null && (
+                        <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 align-middle text-xs tabular-nums text-slate-600 dark:bg-slate-800 dark:text-slate-300" title="Time this step took">
+                          <Timer className="h-3 w-3" />
+                          {formatSeconds(a.duration_s)}
+                        </span>
+                      )}
+                    </p>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
                       <code className="rounded bg-slate-100 px-1 dark:bg-slate-800">{a.action}</code>
                       {a.actor_email && <> · {a.actor_email}</>} · {formatDate(a.created_at)}

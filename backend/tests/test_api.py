@@ -165,3 +165,25 @@ def test_scene_payloads_carry_narration_word_budget(client, editor, fakes):
     assert (r.json()["word_count"], r.json()["word_budget_max"], r.json()["word_hard_limit"]) == (13, 11, 12)
     story = client.get(f"{API}/projects/{pid}", headers=auth(editor)).json()["story"]
     assert story["scenes"][0]["word_count"] == 13
+
+
+def test_step_timings_are_owner_scoped(client, editor, admin, fakes):
+    from tests.conftest import _make_user
+
+    pid = client.post(f"{API}/projects", json=BRIEF, headers=auth(editor)).json()["id"]
+    empty = client.get(f"{API}/projects/{pid}/timings", headers=auth(editor))
+    assert empty.status_code == 200 and empty.json() == {"steps": [], "total_s": 0.0}
+
+    client.post(f"{API}/projects/{pid}/generate-story", headers=auth(editor))
+    body = client.get(f"{API}/projects/{pid}/timings", headers=auth(editor)).json()
+    assert [s["step"] for s in body["steps"]] == ["story", "scenes", "story_qa"]  # media/render not run: omitted
+    assert all(isinstance(s["duration_s"], float) and s["label"] and s["at"] for s in body["steps"])
+    assert body["total_s"] == round(sum(s["duration_s"] for s in body["steps"]), 1)
+    assert "scene_director_s" in body["steps"][1]["details"]["timings"]
+    hist = client.get(f"{API}/projects/{pid}/history", headers=auth(editor)).json()
+    assert next(a for a in hist["audit"] if a["action"] == "story.generated")["duration_s"] is not None
+    assert next(a for a in hist["audit"] if a["action"] == "project.created")["duration_s"] is None
+
+    other = _make_user("other@test.local", "editor")
+    assert client.get(f"{API}/projects/{pid}/timings", headers=auth(other)).status_code == 404
+    assert client.get(f"{API}/projects/{pid}/timings", headers=auth(admin)).status_code == 200

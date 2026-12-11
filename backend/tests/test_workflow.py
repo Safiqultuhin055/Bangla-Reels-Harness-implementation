@@ -6,6 +6,8 @@ below returns only after its background job has finished.
 
 from __future__ import annotations
 
+import uuid
+
 import pytest
 
 from app.services.llm.ollama_client import LLMRateLimitError
@@ -109,6 +111,32 @@ def test_full_pipeline_revision_then_approval_to_validated_video(client, editor,
     hist = client.get(f"{API}/projects/{pid}/history", headers=auth(editor)).json()
     assert len(hist["story_versions"]) == 2
     assert {log["agent"] for log in hist["generation_logs"]} >= {"story_generator", "scene_director", "story_qa"}
+
+    # every pipeline step stored its wall-clock duration (and sub-timings) in its audit details
+    from sqlalchemy import select
+
+    from app.database.session import session_scope
+    from app.models import AuditLog
+
+    with session_scope() as db:
+        rows = db.execute(select(AuditLog.action, AuditLog.details).where(AuditLog.project_id == uuid.UUID(pid))
+                          .order_by(AuditLog.created_at.desc())).all()
+    latest: dict[str, dict] = {}
+    for action, details in rows:
+        latest.setdefault(action, details)
+    for action in ("story.generated", "storyboard.generated", "qa.completed", "media.generated",
+                   "render.completed", "video.validated"):
+        assert isinstance(latest[action]["duration_s"], float) and latest[action]["duration_s"] >= 0, action
+    media_t = latest["media.generated"]["timings"]
+    assert [t["scene"] for t in media_t["scenes"]] == list(range(1, 8))
+    assert all(t["image_s"] is not None and t["voice_s"] is not None for t in media_t["scenes"])
+    render_t = latest["render.completed"]["timings"]
+    assert {"narration_s", "clips_s", "compose_s"} <= set(render_t) and len(render_t["scenes"]) == 7
+    assert latest["render.completed"]["quality"] == "preview"
+
+    timings = client.get(f"{API}/projects/{pid}/timings", headers=auth(editor)).json()
+    assert [s["step"] for s in timings["steps"]] == ["story", "scenes", "story_qa", "media", "render", "video_qa"]
+    assert timings["total_s"] > 0
 
 
 def test_reject_ends_workflow(client, editor, fakes):
@@ -330,7 +358,11 @@ def test_overlong_narration_is_shortened_before_qa(client, editor, fake_tts):
     assert "Scene 1 (5s) - keep as is" in fix_prompt
     hist = client.get(f"{API}/projects/{pid}/history", headers=auth(editor)).json()
     assert "narration_fitter" in {log["agent"] for log in hist["generation_logs"]}
-    assert any("scene 7: 21→6 words" in a["message"] for a in hist["audit"])
+    fitted = next(a for a in hist["audit"] if a["action"] == "storyboard.narration_fitted")
+    assert "scene 7: 21→6 words" in fitted["message"] and fitted["duration_s"] is not None
+    scenes_step = next(s for s in client.get(f"{API}/projects/{pid}/timings", headers=auth(editor)).json()["steps"]
+                       if s["step"] == "scenes")
+    assert set(scenes_step["details"]["timings"]) == {"scene_director_s", "narration_fitter_s"}
 
 
 def test_unfixable_narration_falls_back_to_qa_revision(client, editor, fake_tts):

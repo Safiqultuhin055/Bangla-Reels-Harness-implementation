@@ -70,7 +70,8 @@ Settings (`PUT /settings`, admin) select the text AI with `llm_provider` (`ollam
 | PATCH | `/projects/{id}` | editor | draft, rejected | Edit the brief |
 | POST | `/projects/{id}/duplicate?include_story=true` | editor | – | Copy the project. With a story, the copy waits for its own approval |
 | GET | `/projects/{id}/status` | viewer | – | Lightweight poll: status, progress, workflow node, media counts, latest render, actions |
-| GET | `/projects/{id}/history` | viewer | – | Story versions, AI generation logs, audit trail, approvals |
+| GET | `/projects/{id}/history` | viewer | – | Story versions, AI generation logs, audit trail, approvals. Audit entries of pipeline steps carry `duration_s` |
+| GET | `/projects/{id}/timings` | viewer | – | Seconds spent in the most recent run of each pipeline step: `{steps: [{step, label, duration_s, at, details}], total_s}` in pipeline order (`story`, `scenes`, `story_qa`, `media`, `render`, `video_qa`). Steps not run yet are omitted. `details.timings` holds sub-timings: `scene_director_s` / `narration_fitter_s`; `images_s` / `voices_s` and per-scene `image_s` / `voice_s` (`null` = reused); `narration_s` / `clips_s` / `compose_s` and per-scene `clip_s` |
 
 ### Workflow actions (return **202** + `JobAccepted`; poll `/status`)
 | Method | Path | Status required | Description |

@@ -30,6 +30,7 @@ from app.schemas.api import (
     ProjectHistory,
     ProjectList,
     ProjectStatusOut,
+    ProjectTimings,
     ProjectUpdate,
     RenderRequest,
     RevisionRequest,
@@ -135,13 +136,20 @@ def project_history(project_id: uuid.UUID, db: Session = Depends(get_db), user: 
     return ProjectHistory(
         generation_logs=[GenerationLogOut.model_validate(x) for x in logs],
         audit=[AuditOut(id=a.id, project_id=a.project_id, action=a.action, message=a.message,
-                        actor_email=a.actor.email if a.actor else None, created_at=a.created_at) for a in audits],
+                        actor_email=a.actor.email if a.actor else None, created_at=a.created_at,
+                        duration_s=(a.details or {}).get("duration_s")) for a in audits],
         approvals=project_service.approval_history(db, project.id),
         story_versions=[{"id": str(v.id), "version": v.version, "title": v.title, "source": v.source,
                          "qa_passed": v.qa_passed, "revision_feedback": v.revision_feedback,
                          "created_at": v.created_at.isoformat(), "is_current": v.id == project.current_story_id}
                         for v in versions],
     )
+
+
+@router.get("/{project_id}/timings", response_model=ProjectTimings)
+def project_timings(project_id: uuid.UUID, db: Session = Depends(get_db), user: User = Depends(require_viewer)):
+    """Seconds spent in the most recent run of each pipeline step, with per-scene / render sub-timings."""
+    return project_service.step_timings(db, get_project_for_user(project_id, db, user))
 
 
 # --------------------------------------------------------------------------- Agent 1-3 (workflow start)

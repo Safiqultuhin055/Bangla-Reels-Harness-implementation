@@ -17,12 +17,12 @@ import {
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Banner, Button, Card, ErrorBanner, KeyValue, Modal, PassFail } from '../../components/ui'
-import { useAction } from '../../hooks/useAsync'
+import { useAction, useAsync } from '../../hooks/useAsync'
 import { useAuth } from '../../hooks/useAuth'
 import { isRunning } from '../../hooks/usePolling'
 import { api } from '../../services/api'
-import type { ProjectCreate, ProjectDetail } from '../../types/api'
-import { formatDate, humanize } from '../../utils/format'
+import type { ProjectCreate, ProjectDetail, ProjectStatus, SceneTiming } from '../../types/api'
+import { formatDate, formatSeconds, humanize } from '../../utils/format'
 import { ProjectForm } from '../NewProjectPage'
 import type { TabProps } from './ProjectPage'
 
@@ -106,6 +106,97 @@ function Stepper({ project }: { project: ProjectDetail }) {
         )
       })}
     </ol>
+  )
+}
+
+const STAGE_LABELS: Record<string, string> = {
+  scene_director_s: 'Scene director',
+  narration_fitter_s: 'Narration fitter',
+  images_s: 'Images',
+  voices_s: 'Voices',
+  narration_s: 'Narration mix',
+  clips_s: 'Scene clips',
+  compose_s: 'Final compose',
+  image_s: 'Image',
+  voice_s: 'Voice',
+  clip_s: 'Clip',
+}
+
+const stageLabel = (key: string) => STAGE_LABELS[key] ?? humanize(key.replace(/_s$/, ''))
+
+/** Seconds spent in the latest run of each pipeline step (GET /projects/{id}/timings). */
+function TimeBreakdown({ projectId, status }: { projectId: string; status: ProjectStatus }) {
+  const { data } = useAsync(() => api.projectTimings(projectId), [projectId, status])
+  if (!data || data.steps.length === 0) return null
+  const max = Math.max(...data.steps.map((s) => s.duration_s), 0.1)
+
+  return (
+    <Card
+      title="Time breakdown"
+      actions={
+        <span className="text-xs text-slate-500">
+          Total <span className="font-semibold tabular-nums text-slate-800 dark:text-slate-100">{formatSeconds(data.total_s)}</span>
+        </span>
+      }
+    >
+      <ul className="space-y-3">
+        {data.steps.map((s) => {
+          const sub = s.details.timings ?? {}
+          const stages = Object.entries(sub).filter((e): e is [string, number] => typeof e[1] === 'number')
+          const scenes = sub.scenes ?? []
+          const columns = [...new Set(scenes.flatMap((sc) => Object.keys(sc).filter((k) => k !== 'scene')))] as (keyof SceneTiming)[]
+          return (
+            <li key={s.step} className="text-sm" title={`Last run ${formatDate(s.at)}`}>
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="font-medium">
+                  {s.label}
+                  {s.details.quality && <span className="text-xs font-normal text-slate-500"> · {s.details.quality}</span>}
+                </span>
+                <span className="text-xs tabular-nums text-slate-600 dark:text-slate-300">{formatSeconds(s.duration_s)}</span>
+              </div>
+              <div className="mt-1 h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                <div className="h-full rounded-full bg-brand-500" style={{ width: `${Math.max((100 * s.duration_s) / max, 0.5)}%` }} />
+              </div>
+              {stages.length > 0 && (
+                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                  {stages.map(([k, v]) => `${stageLabel(k)} ${formatSeconds(v)}`).join(' · ')}
+                </p>
+              )}
+              {scenes.length > 0 && (
+                <details className="mt-1 text-xs">
+                  <summary className="cursor-pointer text-slate-500 hover:text-brand-600 dark:text-slate-400">Per scene</summary>
+                  <table className="mt-2 w-full max-w-sm text-left tabular-nums">
+                    <thead className="text-slate-500">
+                      <tr>
+                        <th className="py-1 pr-4 font-medium">Scene</th>
+                        {columns.map((c) => (
+                          <th key={c} className="py-1 pr-4 font-medium">{stageLabel(c)}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {scenes.map((sc) => (
+                        <tr key={sc.scene}>
+                          <td className="py-0.5 pr-4">{sc.scene}</td>
+                          {columns.map((c) => {
+                            const v = sc[c]
+                            return (
+                              <td key={c} className="py-0.5 pr-4">
+                                {v === null ? <span className="text-slate-400">reused</span> : formatSeconds(v, 2)}
+                              </td>
+                            )
+                          })}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </details>
+              )}
+            </li>
+          )
+        })}
+      </ul>
+    </Card>
   )
 }
 
@@ -273,6 +364,8 @@ export default function OverviewTab({ project, reload }: TabProps) {
           )}
         </Card>
       </div>
+
+      <TimeBreakdown projectId={project.id} status={project.status} />
 
       <Modal
         open={editing}
