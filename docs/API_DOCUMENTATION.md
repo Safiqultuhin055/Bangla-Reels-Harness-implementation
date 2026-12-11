@@ -90,7 +90,9 @@ Settings (`PUT /settings`, admin) select the text AI with `llm_provider` (`ollam
 | Method | Path | Description |
 |---|---|---|
 | PATCH | `/projects/{id}/story` | Any of title, hook, summary, full_story, emotional_climax, ending, moral_message, visual_style. Bangla is enforced on viewer-facing fields. Marks QA as stale |
-| PATCH | `/projects/{id}/scenes/{scene_id}` | Any scene field. Narration and subtitle must be Bangla. Subtitle ≤ 80 characters |
+| PATCH | `/projects/{id}/scenes/{scene_id}` | Any scene field. Narration and subtitle must be Bangla. Subtitle ≤ 80 characters. Returns the updated scene |
+
+Every scene in a response also carries its narration word budget, computed from `narration` and `duration`: `word_count`, `word_budget_min` / `word_budget_max` (recommended range) and `word_hard_limit` (Story QA fails the scene above it, and the voice-over would overrun the video). The dashboard shows these values; it does not recompute the budget.
 
 ### Uploads (multipart `file`)
 | Method | Path | Rules |

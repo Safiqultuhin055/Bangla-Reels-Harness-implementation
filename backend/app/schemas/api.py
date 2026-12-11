@@ -6,8 +6,9 @@ import uuid
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, computed_field, field_validator
 
+from app.services import bangla
 from app.services.timing import MAX_DURATION, MIN_DURATION
 
 
@@ -112,6 +113,30 @@ class SceneOut(ORM):
     image_provider: str | None = None
     voice_url: str | None = None
     voice_duration: float | None = None
+
+    # Narration word budget, derived from narration + duration on every construction path so the scene editor
+    # shows exactly the numbers Story QA uses (the UI never re-derives the formula).
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def word_count(self) -> int:
+        return bangla.word_count(self.narration)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def word_hard_limit(self) -> int:
+        """Above this Story QA fails the scene and the voice cannot fit its slot."""
+        return bangla.narration_hard_limit(self.duration)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def word_budget_max(self) -> int:
+        # Capped at the hard limit: for very short scenes (reels under ~34 s) the recommended range exceeds it.
+        return min(bangla.recommended_word_range(self.duration)[1], self.word_hard_limit)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def word_budget_min(self) -> int:
+        return min(bangla.recommended_word_range(self.duration)[0], self.word_budget_max)
 
 
 class StoryOut(ORM):

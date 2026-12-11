@@ -121,7 +121,7 @@ Most model, voice, render and subtitle options can also be changed at runtime in
 1. **Sign in** at http://localhost:5173 (roles: `admin`, `editor`, `viewer`).
 2. **New project.** Enter the topic, mood, audience and length (30–90 s, default 60).
 3. **Generate story.** The story, the seven scenes and the QA report are produced together.
-4. **Review.** Read and edit the Story and Storyboard tabs. The QA report lists anything it flagged.
+4. **Review.** Read and edit the Story and Storyboard tabs. The scene editor counts narration words as you type; red means the line is too long for its scene (Story QA will fail and the video would overrun). The QA report lists anything it flagged.
 5. **Decide** in the Approval tab: *Approve*, *Reject*, or *Request revision* with a note (whole story, or scenes only).
 6. **Optional media.** Upload an image per scene and a music track you have the rights to.
 7. **Wait for the render.** Media, FFmpeg and Video QA run automatically. The project becomes `completed`.

@@ -109,6 +109,12 @@ export interface SceneOut {
   image_provider: string | null
   voice_url: string | null
   voice_duration: number | null
+  /** Narration word count and budget for this scene's duration (computed by the server, same rules as Story QA). */
+  word_count: number
+  word_budget_min: number
+  word_budget_max: number
+  /** Above this Story QA fails the scene and the voice-over overruns the 60 s video. */
+  word_hard_limit: number
 }
 
 export interface QACheck {

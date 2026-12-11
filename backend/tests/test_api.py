@@ -147,3 +147,21 @@ def test_switch_llm_provider_in_settings(client, admin, editor):
     assert RuntimeSettings(llm_provider="ollama", ollama_model="local-x").llm_model == "local-x"
     with pytest.raises(LLMNotConfiguredError, match="GEMINI_API_KEY"):  # default factory follows the provider
         deps._default_llm(rt)
+
+
+def test_scene_payloads_carry_narration_word_budget(client, editor, fakes):
+    pid = client.post(f"{API}/projects", json=BRIEF, headers=auth(editor)).json()["id"]
+    assert client.post(f"{API}/projects/{pid}/generate-story", headers=auth(editor)).status_code == 202
+    scenes = client.get(f"{API}/projects/{pid}", headers=auth(editor)).json()["story"]["scenes"]
+    expected = {5: (6, 11, 12), 10: (13, 23, 26)}  # duration -> (budget min, budget max, Story QA hard limit)
+    for s in scenes:
+        assert (s["word_budget_min"], s["word_budget_max"], s["word_hard_limit"]) == expected[s["duration"]]
+        assert s["word_count"] == len(s["narration"].split())
+
+    # the edit response carries the new count: 13 words is over the 5 s scene's hard limit of 12
+    r = client.patch(f"{API}/projects/{pid}/scenes/{scenes[0]['id']}", json={"narration": " ".join(["মা"] * 13)},
+                     headers=auth(editor))
+    assert r.status_code == 200, r.text
+    assert (r.json()["word_count"], r.json()["word_budget_max"], r.json()["word_hard_limit"]) == (13, 11, 12)
+    story = client.get(f"{API}/projects/{pid}", headers=auth(editor)).json()["story"]
+    assert story["scenes"][0]["word_count"] == 13

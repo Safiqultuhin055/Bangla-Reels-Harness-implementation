@@ -7,7 +7,16 @@ from pydantic import ValidationError
 
 from app.agents.story_qa import StoryQAAgent, deterministic_checks, feedback_from_report
 from app.schemas.ai_outputs import QAReviewOutput, StoryboardOutput, StoryOutput
-from app.services.bangla import bengali_ratio, split_caption_chunks, split_sentences, word_count
+from app.services.bangla import (
+    NARRATION_WPS_MAX,
+    bengali_ratio,
+    narration_hard_limit,
+    narration_usable_seconds,
+    recommended_word_range,
+    split_caption_chunks,
+    split_sentences,
+    word_count,
+)
 from app.services.llm.json_utils import JSONExtractionError, extract_json_object
 from app.services.subtitles import SceneTimeline, build_cues, write_ass, write_srt
 from app.services.timing import build_timing, validate_timeline
@@ -53,6 +62,28 @@ def test_sentence_and_caption_split():
     chunks = split_caption_chunks(text, max_chars=30)
     assert all(len(c) <= 30 for c in chunks)
     assert "".join(chunks).replace(" ", "") == text.replace(" ", "")
+
+
+@pytest.mark.parametrize(("duration", "budget", "hard"), [(5, (6, 11), 12), (10, (13, 23), 26)])
+def test_narration_word_budget_and_hard_limit(duration, budget, hard):
+    assert recommended_word_range(duration) == budget
+    assert narration_hard_limit(duration) == hard
+
+
+def test_hard_limit_matches_story_qa_rule():
+    for duration in [x / 100 for x in range(100, 1500, 7)] + [3.1, 23.1, 45.6]:
+        usable = narration_usable_seconds(duration)
+        limit = narration_hard_limit(duration)
+        assert limit / usable <= NARRATION_WPS_MAX < (limit + 1) / usable, duration
+    scenes = _timed_scenes()
+    scenes[0]["narration"] = " ".join(["মা"] * narration_hard_limit(scenes[0]["duration"]))
+    _checks, issues = deterministic_checks(STORY, scenes, 60)
+    assert not [i for i in issues if i["category"] == "narration_length" and i["severity"] == "major"]
+    scenes[0]["narration"] += " মা"
+    _checks, issues = deterministic_checks(STORY, scenes, 60)
+    too_long = [i for i in issues if i["category"] == "narration_length" and i["severity"] == "major"]
+    assert len(too_long) == 1 and too_long[0]["scene_number"] == 1
+    assert too_long[0]["suggestion"] == "Shorten to at most 12 words"
 
 
 # --------------------------------------------------------------------------- JSON extraction

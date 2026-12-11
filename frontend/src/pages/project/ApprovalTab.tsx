@@ -128,6 +128,8 @@ export default function ApprovalTab({ project, reload }: TabProps) {
   }
 
   const canDecide = editor && acts.has('approve')
+  // Server-computed budgets (same rule as Story QA): these scenes' voice-over cannot fit its time slot.
+  const overLimit = (story?.scenes ?? []).filter((s) => s.word_count > s.word_hard_limit)
 
   const reopen = async () => {
     if (!window.confirm(
@@ -203,6 +205,14 @@ export default function ApprovalTab({ project, reload }: TabProps) {
                 </label>
               </div>
             </Field>
+            {overLimit.length > 0 && (
+              <Banner kind="warning">
+                Narration is too long for its time slot in {overLimit.length === 1 ? 'scene' : 'scenes'}{' '}
+                {overLimit.map((s) => `${s.scene_number} (${s.word_count} words, limit ${s.word_hard_limit})`).join(', ')}. Story QA
+                fails such scenes and the video will overrun {project.duration_seconds} s (Video QA: duration_target). Shorten the
+                narration in the Storyboard tab first, or approve anyway.
+              </Banner>
+            )}
             <div className="flex flex-wrap gap-2">
               <Button variant="success" icon={<ThumbsUp className="h-4 w-4" />} loading={action.busy === 'approve'} disabled={!!action.busy} onClick={() => void decide('approve')}>
                 Approve

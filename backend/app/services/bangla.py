@@ -66,7 +66,28 @@ def split_caption_chunks(text: str, max_chars: int = 42) -> list[str]:
     return chunks
 
 
+def narration_usable_seconds(duration_seconds: float) -> float:
+    """Seconds of a scene available for speech (a short breath is kept free)."""
+    return max(duration_seconds - 0.6, 1.0)
+
+
 def recommended_word_range(duration_seconds: float) -> tuple[int, int]:
     """Narration word budget for a scene of the given length."""
-    usable = max(duration_seconds - 0.6, 1.0)
+    usable = narration_usable_seconds(duration_seconds)
     return max(3, int(usable * 1.4)), max(5, int(usable * NARRATION_WPS_MAX * 0.9))
+
+
+def narration_hard_limit(duration_seconds: float) -> int:
+    """Most narration words a scene can hold before Story QA fails it as too long.
+
+    Story QA fails a scene when ``words / usable_seconds > NARRATION_WPS_MAX``. This is the largest word count that
+    still passes, so ``words > narration_hard_limit(d)`` is exactly that rule. The scene editor shows the same number.
+    """
+    usable = narration_usable_seconds(duration_seconds)
+    limit = int(usable * NARRATION_WPS_MAX)
+    # Correct float rounding at exact boundaries so the limit always agrees with the division-based rule.
+    while (limit + 1) / usable <= NARRATION_WPS_MAX:
+        limit += 1
+    while limit > 0 and limit / usable > NARRATION_WPS_MAX:
+        limit -= 1
+    return limit

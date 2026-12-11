@@ -31,7 +31,7 @@
 | First media generation is slow | MMS downloads about 150 MB once. Pre-load it with `python -m app.cli tts-eval` |
 | "Narration is not Bangla text; refusing to synthesize" | Narration was edited into English or transliteration. Write it in Bengali script |
 | Warning: narration exceeds the slot | Shorten that scene's narration (the Storyboard tab shows the word budget), or lower the speed setting |
-| Video QA fails `duration_target` | Narration could not fit even at 1.25×. Shorten the narration or raise **Duration tolerance** |
+| Video QA fails `duration_target` | Narration could not fit even at 1.25×. Shorten the narration (the scene editor turns red above a scene's limit, and the Approval tab warns before you approve) or raise **Duration tolerance** |
 
 ## Rendering
 

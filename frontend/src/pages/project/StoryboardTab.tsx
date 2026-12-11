@@ -7,6 +7,7 @@ import { isRunning } from '../../hooks/usePolling'
 import { api, mediaUrl } from '../../services/api'
 import type { SceneOut, SceneUpdate } from '../../types/api'
 import { formatSeconds } from '../../utils/format'
+import { type WordBudgetState, wordBudgetState, wordCount } from '../../utils/words'
 import type { TabProps } from './ProjectPage'
 
 type SceneKey = keyof Required<SceneUpdate>
@@ -22,6 +23,25 @@ const SCENE_FIELDS: { key: SceneKey; label: string; rows: number; bangla?: boole
   { key: 'mood', label: 'Mood', rows: 1, max: 200 },
   { key: 'transition', label: 'Transition to next scene', rows: 1, max: 200 },
 ]
+
+const BUDGET: Record<WordBudgetState, { cls: string; note: string }> = {
+  ok: { cls: 'text-slate-500 dark:text-slate-400', note: '' },
+  long: { cls: 'font-medium text-amber-700 dark:text-amber-300', note: 'a little long: voice may be sped up' },
+  too_long: { cls: 'font-semibold text-red-700 dark:text-red-300', note: 'too long: Story QA will fail and the video will overrun' },
+}
+
+/** "N / max words" against the scene's server-computed budget (same numbers Story QA uses). */
+function WordBudget({ count, scene }: { count: number; scene: SceneOut }) {
+  const { cls, note } = BUDGET[wordBudgetState(count, scene)]
+  return (
+    <span
+      className={`tabular-nums ${cls}`}
+      title={`Recommended ${scene.word_budget_min}–${scene.word_budget_max} words for ${formatSeconds(scene.duration, 0)}; Story QA fails above ${scene.word_hard_limit}`}
+    >
+      {count} / {scene.word_budget_max} words{note && ` · ${note}`}
+    </span>
+  )
+}
 
 function SceneCard({
   scene,
@@ -96,7 +116,12 @@ function SceneCard({
             )}
           </div>
         </div>
-        <p className="bn text-[1.02rem] text-slate-900 dark:text-slate-50">{scene.narration}</p>
+        <div>
+          <p className="bn text-[1.02rem] text-slate-900 dark:text-slate-50">{scene.narration}</p>
+          <p className="mt-1 text-xs">
+            <WordBudget count={scene.word_count} scene={scene} />
+          </p>
+        </div>
         {scene.subtitle_text && (
           <p className="bn inline-block rounded-lg bg-amber-50 px-2 py-1 text-sm font-semibold text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
             “{scene.subtitle_text}”
@@ -258,8 +283,22 @@ export default function StoryboardTab({ project, reload }: TabProps) {
         }
       >
         {form &&
+          editing &&
           SCENE_FIELDS.map((f) => (
-            <Field key={f.key} label={f.label} hint={f.key === 'subtitle_text' ? `${form.subtitle_text.length}/80` : undefined}>
+            <Field
+              key={f.key}
+              label={f.label}
+              hint={
+                f.key === 'subtitle_text' ? (
+                  `${form.subtitle_text.length}/80`
+                ) : f.key === 'narration' ? (
+                  <span aria-live="polite">
+                    <WordBudget count={wordCount(form.narration)} scene={editing} /> · recommended {editing.word_budget_min}–{editing.word_budget_max}, Story QA
+                    limit {editing.word_hard_limit}
+                  </span>
+                ) : undefined
+              }
+            >
               {f.rows === 1 ? (
                 <input className={`input ${f.bangla ? 'bn' : ''}`} maxLength={f.max} value={form[f.key]} onChange={(e) => setForm({ ...form, [f.key]: e.target.value })} />
               ) : (

@@ -14,9 +14,10 @@ from app.agents import prompts
 from app.agents.story_generator import StructuredLLM
 from app.schemas.ai_outputs import QAReviewOutput
 from app.services.bangla import (
-    NARRATION_WPS_MAX,
     NARRATION_WPS_MIN,
     bengali_ratio,
+    narration_hard_limit,
+    narration_usable_seconds,
     normalize,
     word_count,
 )
@@ -65,9 +66,9 @@ def deterministic_checks(story: dict, scenes: list[dict], duration: int) -> tupl
     pacing: list[str] = []
     for s in ordered:
         words = word_count(s.get("narration", ""))
-        usable = max(s["duration"] - 0.6, 1.0)
-        wps = words / usable
-        if wps > NARRATION_WPS_MAX:
+        usable = narration_usable_seconds(s["duration"])
+        hard_limit = narration_hard_limit(s["duration"])  # words > hard_limit  <=>  words / usable > WPS max
+        if words > hard_limit:
             pacing.append(f"scene {s['scene_number']}: {words} words in {s['duration']:g}s (too long)")
             issues.append(
                 _issue(
@@ -75,10 +76,10 @@ def deterministic_checks(story: dict, scenes: list[dict], duration: int) -> tupl
                     "narration_length",
                     s["scene_number"],
                     f"Narration has {words} words for {s['duration']:g}s; it will not fit naturally",
-                    f"Shorten to at most {int(usable * NARRATION_WPS_MAX)} words",
+                    f"Shorten to at most {hard_limit} words",
                 )
             )
-        elif wps < NARRATION_WPS_MIN * 0.6:
+        elif words / usable < NARRATION_WPS_MIN * 0.6:
             pacing.append(f"scene {s['scene_number']}: only {words} words (too sparse)")
             issues.append(
                 _issue("minor", "narration_length", s["scene_number"], f"Narration is very short ({words} words)")
