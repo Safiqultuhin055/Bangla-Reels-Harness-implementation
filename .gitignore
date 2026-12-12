@@ -34,7 +34,8 @@ media/**
 !media/*/.gitkeep
 
 # Local model caches / TTS models
-models/
+/models/
+backend/models/
 .cache/
 
 # Backups
