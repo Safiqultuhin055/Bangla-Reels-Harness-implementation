@@ -369,10 +369,15 @@ class GeminiTTSEngine:
                     and (requested is None or requested <= self.MAX_RETRY_WAIT)):
                 delay = requested or 2.0 * 2 ** attempt
                 logger.info("Gemini TTS HTTP %s, retrying in %.0fs (attempt %d)", resp.status_code, delay, attempt)
-                time.sleep(delay)
+                _sleep(delay)
                 continue
             raise TTSError(_gemini_error_message(resp, self.model, requested))
         raise TTSError("Gemini TTS failed")  # pragma: no cover - the loop always returns or raises
+
+
+def _sleep(seconds: float) -> None:
+    """Wait before a retry. Tests patch this hook, not time.sleep, which other threads share."""
+    time.sleep(seconds)
 
 
 def _retry_delay_seconds(resp: httpx.Response) -> float | None:

@@ -108,7 +108,7 @@ def test_refuses_non_bangla_without_calling_the_api(gemini_key, tmp_path):
 
 def test_daily_quota_fails_fast_with_clear_message(gemini_key, tmp_path, monkeypatch):
     slept: list[float] = []
-    monkeypatch.setattr(engines.time, "sleep", slept.append)
+    monkeypatch.setattr(engines, "_sleep", slept.append)
     engine, seen = make_engine(lambda req, n: _quota_error("72415s"))
     with pytest.raises(TTSError) as err:
         engine.synthesize(NARRATION, tmp_path / "q.wav")
@@ -118,7 +118,7 @@ def test_daily_quota_fails_fast_with_clear_message(gemini_key, tmp_path, monkeyp
 
 def test_short_rate_limit_is_retried(gemini_key, tmp_path, monkeypatch):
     slept: list[float] = []
-    monkeypatch.setattr(engines.time, "sleep", slept.append)
+    monkeypatch.setattr(engines, "_sleep", slept.append)
     engine, seen = make_engine(lambda req, n: _quota_error("2s") if n == 1 else _audio_response(_wav(2.0), "audio/wav"))
     assert abs(engine.synthesize(NARRATION, tmp_path / "r.wav").duration - 2.0) < 0.1
     assert len(seen) == 2 and slept == [2.0]
