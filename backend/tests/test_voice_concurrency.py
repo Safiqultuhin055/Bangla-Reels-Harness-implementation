@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import threading
+import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 
@@ -116,12 +118,12 @@ def test_gemini_engine_is_safe_to_share_between_threads(monkeypatch, tmp_path):
 def test_parallel_voices_are_faster_and_stored_in_scene_order(client, editor, fakes, engine_defaults, monkeypatch):
     llm, _ = fakes
     pid = _approved_project(client, editor, monkeypatch)
-    writes: list[int] = []
+    calls: list[tuple[int, threading.Thread]] = []
 
     class RecordingProgress(pipeline._Progress):
-        def _write(self, pct: int, message: str) -> None:
-            writes.append(pct)
-            super()._write(pct, message)
+        def __call__(self, pct: int, message: str) -> None:  # raw calls, before the throttle drops any
+            calls.append((pct, threading.current_thread()))
+            super().__call__(pct, message)
 
     monkeypatch.setattr(pipeline, "_Progress", RecordingProgress)
 
@@ -131,7 +133,7 @@ def test_parallel_voices_are_faster_and_stored_in_scene_order(client, editor, fa
     seq_s = _latest_media_audit(pid)["timings"]["voices_s"]
     assert first["voices_generated"] == 7 and first["voice_concurrency"] == 1 and sequential.peak == 1
 
-    writes.clear()
+    calls.clear()
     parallel = SlowFakeTTS(delay=0.3, max_concurrency=3)
     _use_tts(llm, parallel)
     summary = pipeline.step_media_production(pid, regenerate_voice=True)
@@ -144,7 +146,9 @@ def test_parallel_voices_are_faster_and_stored_in_scene_order(client, editor, fa
     assert summary["voice_concurrency"] == 3 and summary["tts_engine"] == "fake-slow-tts"
     assert [t["scene"] for t in details["timings"]["scenes"]] == list(range(1, 8))
     assert all(t["voice_s"] >= 0.29 and t["image_s"] is None for t in details["timings"]["scenes"])
-    assert writes == sorted(writes) and writes[-1] == 100  # progress never moves backwards
+    pcts = [pct for pct, _ in calls]
+    assert pcts == sorted(pcts) and pcts[-1] == 100  # progress never moves backwards
+    assert {thread for _, thread in calls} == {threading.current_thread()}  # reported only by the calling thread
 
     narrations = _narrations(pid)
     voices = _active_voices(pid)
@@ -165,16 +169,17 @@ def test_voice_failure_names_lowest_scene_and_keeps_finished_voices(client, edit
     llm, _ = fakes
     pid = _approved_project(client, editor, monkeypatch)
     narrations = _narrations(pid)
-    # Scene 5 fails first; scene 4 (already running) fails later. The lower scene number is reported.
+    # Scenes 1-3 run first, then 4-6. Scene 5 fails first; scene 4 (already running) fails later, and the lower
+    # scene number is reported. Scene 6 was running and is kept; scene 7 is never started.
     flaky = SlowFakeTTS(delay=0.2, max_concurrency=3, failures={narrations[4]: 0.4, narrations[5]: 0.05})
     _use_tts(llm, flaky)
     with pytest.raises(pipeline.MediaError) as err:
         pipeline.step_media_production(pid)
     assert err.value.code == "tts_failed"
     assert err.value.message == "Voice generation failed for scene 4: simulated network failure"
-    assert flaky.peak <= 3
+    assert flaky.peak <= 3 and flaky.calls == 6
     kept = {n for n, _ in _active_voices(pid)}
-    assert {1, 2, 3} <= kept and not kept & {4, 5}
+    assert kept == {1, 2, 3, 6}
 
     # Retry: finished voices are reused, only the missing scenes are synthesized.
     retry = SlowFakeTTS(delay=0.0, max_concurrency=3)
@@ -183,3 +188,54 @@ def test_voice_failure_names_lowest_scene_and_keeps_finished_voices(client, edit
     assert summary["voices_reused"] == len(kept)
     assert summary["voices_generated"] == retry.calls == 7 - len(kept)
     assert [n for n, _ in _active_voices(pid)] == list(range(1, 8))
+
+
+def test_one_voice_worker_stops_at_the_failed_scene(client, editor, fakes, engine_defaults, monkeypatch):
+    """With max_concurrency 1 (MMS, espeak-ng, Piper) a failure ends the phase like the old sequential loop."""
+    llm, _ = fakes
+    pid = _approved_project(client, editor, monkeypatch)
+    tts = SlowFakeTTS(delay=0.0, max_concurrency=1, failures={_narrations(pid)[3]: 0.0})
+    _use_tts(llm, tts)
+    with pytest.raises(pipeline.MediaError, match="scene 3"):
+        pipeline.step_media_production(pid)
+    assert tts.calls == 3  # scenes 1-3; scene 4 is not started after scene 3 failed
+    assert [n for n, _ in _active_voices(pid)] == [1, 2]
+
+
+def test_progress_failure_starts_no_further_voice(client, editor, fakes, engine_defaults, monkeypatch):
+    """An error in the calling thread (here a progress write) stops queued scenes instead of voicing them all."""
+    llm, _ = fakes
+    pid = _approved_project(client, editor, monkeypatch)
+
+    class FailingProgress(pipeline._Progress):
+        def __call__(self, pct: int, message: str) -> None:
+            if message.startswith("Bangla voice ready"):
+                raise RuntimeError("progress write failed")
+            super().__call__(pct, message)
+
+    monkeypatch.setattr(pipeline, "_Progress", FailingProgress)
+    tts = SlowFakeTTS(delay=0.05, max_concurrency=1)
+    _use_tts(llm, tts)
+    with pytest.raises(RuntimeError, match="progress write failed"):
+        pipeline.step_media_production(pid)
+    assert tts.calls <= 2  # scene 1, and scene 2 if its worker had already taken it; never all 7
+
+
+def test_progress_writer_is_monotonic_across_threads():
+    """The throttle check and the write share one lock, so concurrent callers never store a lower value."""
+    writes: list[int] = []
+
+    class RecordingProgress(pipeline._Progress):
+        def _write(self, pct: int, message: str) -> None:  # no database: record the order of writes
+            time.sleep(0.001)  # widen the window between the check and the write
+            writes.append(pct)
+
+    progress = RecordingProgress(uuid.uuid4())
+
+    def report(start: int) -> None:
+        for pct in range(start, 101, 4):
+            progress(pct, f"step {pct}")
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(report, range(4)))
+    assert writes == sorted(writes) and len(set(writes)) == len(writes) and writes[-1] == 100

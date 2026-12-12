@@ -103,7 +103,7 @@ The result is stored on the story version and returned in `GET /projects/{id}` a
 
 - `title`: Bangla, at most 80 characters. `caption`: Bangla, 2–5 lines separated by `\n` (hook first, gentle call to action last), no hashtags, at most 600 characters. `hashtags`: 5–12, each `#` + one word without spaces, at least one Bangla and one English tag.
 - `pending` is `true` while the job is queued or running; the previous copy, if any, is still returned. `GET /status` carries the same flag as `social_copy_pending`, so a client can poll it and reload the detail when it turns `false`.
-- If the AI call fails, only `error` and `generated_at` are set; the project status, its video and `status_message` are untouched. The call (success or error) is logged in `ai_generation_logs` (agent `social_copy`), and the audit trail gets `social_copy.generated` (with `duration_s`) or `social_copy.failed`.
+- If the AI call fails, `error` is set. An earlier copy is kept next to it (its `generated_at` still dates that copy), so a failed *Regenerate* never removes a usable post; with no earlier copy only `error` and `generated_at` (the time of the failure) are set. The next successful run clears `error`. The project status, its video and `status_message` are untouched. The call (success or error) is logged in `ai_generation_logs` (agent `social_copy`), and the audit trail gets `social_copy.generated` (with `duration_s`) or `social_copy.failed`.
 - `social_copy` is `null` until the first generation. A new story version (revision, *Edit & re-approve*) starts without one.
 
 ### Human edits (only while `awaiting_approval`)

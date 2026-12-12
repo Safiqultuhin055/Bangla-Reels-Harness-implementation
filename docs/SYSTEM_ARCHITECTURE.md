@@ -65,14 +65,14 @@
 
 | Operation | Time |
 |---|---|
-| Preview render (540×960, 60 s, 7 scenes) | ~15–18 s: narration mix ~1.5 s, 7 scene clips ~5 s (0.5–0.9 s each), final compose ~9–11 s |
-| Final render (1080×1920) | ~78–92 s: narration mix ~2 s, 7 scene clips ~28–39 s (2.3–7.7 s each), final compose ~49–51 s |
+| Preview render (540×960, 60 s, 7 scenes) | ~5.7–6.6 s: 7 scene clips ~1.7–2.6 s, narration mix + final compose ~4 s |
+| Final render (1080×1920) | ~36–40 s: 7 scene clips ~11–14.5 s, final compose ~23–26 s |
 | Video QA (includes a full decode) | preview ~1–1.7 s, final ~3.6–4.7 s |
 | Placeholder image | ~0.65 s per scene |
 | MMS Bangla TTS (cached model, CPU) | 3–8.5 s per scene, ≈ 0.8 s of compute per second of audio; model load 10–57 s |
-| Full test suite (117 tests) | ~2.5–6 min, depending on machine load |
+| Full test suite (144 tests, 2 of them opt-in live tests) | ~2.5–6 min, depending on machine load |
 
-Every step records its own wall-clock time (see *Per-step timings* below), so these numbers can be re-checked on any machine from **Overview → Time breakdown**. The final compose (xfade + burned subtitles + x264 `medium`) is the largest single cost, followed by the per-scene Ken Burns clips.
+Every step records its own wall-clock time (see *Per-step timings* below), so these numbers can be re-checked on any machine from **Overview → Time breakdown**. The render times are the 2026-12-12 measurement in docs/FFMPEG_SETUP.md (three scene clips at a time vs. one). The final compose (xfade + burned subtitles + x264 `medium`) is the largest single cost, followed by the per-scene Ken Burns clips.
 
 ### Per-step timings
 

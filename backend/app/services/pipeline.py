@@ -398,12 +398,24 @@ def _text_hash(engine: str, voice: str, speed: float, text: str) -> str:
 
 
 def _synthesize_scene_voice(tts: TTSEngine, engine: str, speed: float, project_id: uuid.UUID, audio_dir: Path,
-                            sc: dict, thash: str) -> tuple[float, str | None]:
+                            sc: dict, thash: str, stop: threading.Event) -> tuple[float, str | None] | None:
     """Voice one scene and store it (runs in a worker thread).
 
     No DB session is open during synthesize(); the VoiceAsset row is written in its own short transaction,
-    so a finished voice is kept even if another scene fails. Returns (synthesis seconds, optional warning).
+    so a finished voice is kept even if another scene fails. Returns (synthesis seconds, optional warning),
+    or None when the scene was skipped because another scene already failed (`stop` is set).
     """
+    if stop.is_set():
+        return None
+    try:
+        return _voice_scene(tts, engine, speed, project_id, audio_dir, sc, thash)
+    except Exception:
+        stop.set()  # scenes that have not started yet are skipped (also with one worker, as before)
+        raise
+
+
+def _voice_scene(tts: TTSEngine, engine: str, speed: float, project_id: uuid.UUID, audio_dir: Path,
+                 sc: dict, thash: str) -> tuple[float, str | None]:
     out = audio_dir / f"scene_{sc['n']:02d}_{uuid.uuid4().hex[:8]}.wav"
     t_item = time.perf_counter()
     try:
@@ -511,9 +523,9 @@ def step_media_production(project_id: uuid.UUID, *, actor_id: uuid.UUID | None =
 
     # The rest is synthesized by a thread pool bounded by the engine's concurrency (network-bound engines such
     # as Gemini allow > 1; TTS_MAX_CONCURRENCY overrides it). Workers write their own VoiceAsset rows; counters,
-    # warnings and progress are updated only here, in this thread, as results arrive. On the first failure no
-    # new scene is started, running ones finish (their voices are kept, so Retry reuses them) and the error of
-    # the lowest failed scene number is raised.
+    # warnings and progress are updated only here, in this thread, as results arrive. On the first failure (in a
+    # worker or here) no new scene is started, running ones finish (their voices are kept, so Retry reuses them)
+    # and the error of the lowest failed scene number is raised.
     summary["voice_concurrency"] = effective_concurrency(tts)
     t_voices = time.perf_counter()
     if jobs:
@@ -523,28 +535,31 @@ def step_media_production(project_id: uuid.UUID, *, actor_id: uuid.UUID | None =
         audio_dir = storage.project_dir("audio", project_id)
         warnings: dict[int, str] = {}
         failures: dict[int, Exception] = {}
+        stop = threading.Event()  # set by a failing worker (or below): queued scenes are then skipped
         with ThreadPoolExecutor(max_workers=workers, thread_name_prefix="tts") as pool:
             futures = {pool.submit(_synthesize_scene_voice, tts, st.name, rt.tts_speed, project_id, audio_dir,
-                                   sc, thash): sc["n"] for sc, thash in jobs}
-            for future in as_completed(futures):
-                n = futures[future]
-                if future.cancelled():
-                    continue
-                try:
-                    voice_s, warning = future.result()
-                except Exception as exc:  # noqa: BLE001 - kept and re-raised below (lowest failed scene wins)
-                    if not failures:
-                        for pending in futures:
-                            pending.cancel()  # only not-yet-started scenes are cancelled
-                    failures[n] = exc
-                    continue
-                scene_timings[n]["voice_s"] = voice_s
-                if warning:
-                    warnings[n] = warning
-                summary["voices_generated"] += 1
-                done += 1
-                progress(int(100 * done / total),
-                         f"Bangla voice ready for scene {n} ({summary['voices_generated']}/{len(jobs)})")
+                                   sc, thash, stop): sc["n"] for sc, thash in jobs}
+            try:
+                for future in as_completed(futures):
+                    n = futures[future]
+                    try:
+                        result = future.result()
+                    except Exception as exc:  # noqa: BLE001 - kept and re-raised below (lowest failed scene wins)
+                        failures[n] = exc
+                        continue
+                    if result is None:
+                        continue  # skipped: another scene failed first
+                    voice_s, warning = result
+                    scene_timings[n]["voice_s"] = voice_s
+                    if warning:
+                        warnings[n] = warning
+                    summary["voices_generated"] += 1
+                    done += 1
+                    progress(int(100 * done / total),
+                             f"Bangla voice ready for scene {n} ({summary['voices_generated']}/{len(jobs)})")
+            except BaseException:
+                stop.set()  # e.g. a progress write failed: the pool's exit then waits only for running scenes
+                raise
         if failures:
             if len(failures) > 1:
                 logger.warning("Voice generation failed for scenes %s", sorted(failures))
@@ -803,10 +818,17 @@ def step_social_copy(project_id: uuid.UUID, draft_id: uuid.UUID, *, actor_id: uu
 
 def store_social_copy_error(project_id: uuid.UUID, draft_id: uuid.UUID, message: str, *,
                             actor_id: uuid.UUID | None = None) -> None:
+    """Store a failed attempt. An earlier copy is kept next to the error (its generated_at still dates it), so a
+    failed Regenerate never takes away a post the user could already paste; otherwise error + failure time."""
     with session_scope() as db:
         draft = db.get(StoryDraft, draft_id)
         if draft is not None:
-            draft.social_copy = {"error": message[:2000], "generated_at": datetime.now(UTC).isoformat()}
+            earlier = {k: v for k, v in (draft.social_copy or {}).items()
+                       if k not in (SOCIAL_COPY_PENDING_KEY, "error")}
+            if earlier.get("title") and earlier.get("caption"):
+                draft.social_copy = {**earlier, "error": message[:2000]}
+            else:
+                draft.social_copy = {"error": message[:2000], "generated_at": datetime.now(UTC).isoformat()}
         audit.record(db, "social_copy.failed", f"Facebook post copy failed: {message[:400]}",
                      project_id=project_id, actor_id=actor_id)
 

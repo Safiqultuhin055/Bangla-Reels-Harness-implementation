@@ -143,7 +143,8 @@ class SocialCopyOut(BaseModel):
     """Facebook post copy of the story version (story_drafts.social_copy), see project_service.social_copy_out.
 
     `pending` is true while a generation job is queued or running (the previous copy, if any, is still shown).
-    After a failed attempt only `error` and `generated_at` are set."""
+    After a failed attempt `error` is set: an earlier copy is kept with it (`generated_at` still dates that copy);
+    with no earlier copy only `error` and `generated_at` (the time of the failure) are set."""
 
     title: str | None = None
     caption: str | None = None

@@ -188,9 +188,9 @@ cd ..\frontend
 npm run typecheck ; npm run build
 ```
 
-The last full run passed **112 tests** (2 live tests are opt-in). Tests pin their own environment, so a developer's local Ollama server or API keys are never called. Details are in [PROJECT_STATUS.md](PROJECT_STATUS.md).
+The last full run passed **142 tests**; the 2 live tests are opt-in and were skipped (144 collected). Tests pin their own environment, so a developer's local Ollama server or API keys are never called. Details are in [PROJECT_STATUS.md](PROJECT_STATUS.md).
 
-**Continuous integration.** [GitHub Actions](.github/workflows/ci.yml) runs on every push to `main` and every pull request, on Ubuntu: `ruff check` and the full pytest suite on Python 3.12 and 3.14 against PostgreSQL 16 and FFmpeg (the MMS voice tests are skipped there because torch is not installed), `npm ci` plus `npm run build` on Node 24, and a gitleaks secret scan. Failures show up as error annotations on the run page, which can be read without signing in. Dependabot opens weekly update pull requests for pip, npm and the workflow's actions.
+**Continuous integration.** [GitHub Actions](.github/workflows/ci.yml) runs on every push to `main` and every pull request, on Ubuntu: `ruff check` and the full pytest suite on Python 3.12 and 3.14 against PostgreSQL 16 and FFmpeg (the MMS voice tests are skipped there because torch is not installed), `npm ci` plus `npm run build` on Node 24, and a gitleaks secret scan. Failures show up as error annotations on the run page, which can be read without signing in. Dependabot opens weekly update pull requests for pip, npm and the workflow's actions (not for `torch`/`transformers`, which CI does not install; see CONTRIBUTING.md).
 
 ## Documentation
 

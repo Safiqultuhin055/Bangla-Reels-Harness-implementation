@@ -85,7 +85,7 @@ function CopyField({ label, text, children }: { label: string; text: string; chi
 function SocialCopyCard({ project, reload }: TabProps) {
   const { hasRole } = useAuth()
   const action = useAction()
-  const postRef = useRef<HTMLDivElement>(null)
+  const postRef = useRef<HTMLPreElement>(null)
   const copy = project.story?.social_copy ?? null
   const pending = !!copy?.pending
   const canEdit = hasRole('editor')
@@ -93,6 +93,7 @@ function SocialCopyCard({ project, reload }: TabProps) {
   const title = copy?.title ?? ''
   const caption = copy?.caption ?? ''
   const hashtags = (copy?.hashtags ?? []).join(' ')
+  const post = `${caption}\n\n${hashtags}`
   const hasCopy = !!title && !!caption
 
   const generate = async () => {
@@ -121,7 +122,12 @@ function SocialCopyCard({ project, reload }: TabProps) {
       <div className="space-y-4">
         <ErrorBanner error={action.error} onClose={() => action.setError(null)} />
         {pending && <Spinner label="Writing the Bangla title, caption and hashtags…" />}
-        {!pending && copy?.error && <Banner kind="error">The post could not be written: {copy.error}</Banner>}
+        {!pending && copy?.error && (
+          <Banner kind="error">
+            The post could not be written: {copy.error}
+            {hasCopy && ' The previous copy is kept below.'}
+          </Banner>
+        )}
         {canEdit && !allowed && !pending && isRunning(project.status) && (
           <p className="text-xs text-slate-500">Available when the running job has finished.</p>
         )}
@@ -130,19 +136,22 @@ function SocialCopyCard({ project, reload }: TabProps) {
             <CopyField label="Title" text={title}>
               {title}
             </CopyField>
-            <div ref={postRef} className="space-y-4">
-              <CopyField label="Caption" text={caption}>
-                <p className="whitespace-pre-line">{caption}</p>
-              </CopyField>
-              <CopyField label="Hashtags" text={hashtags}>
-                <p className="text-brand-700 dark:text-brand-200">{hashtags}</p>
-              </CopyField>
-            </div>
+            <CopyField label="Caption" text={caption}>
+              <p className="whitespace-pre-line">{caption}</p>
+            </CopyField>
+            <CopyField label="Hashtags" text={hashtags}>
+              <p className="text-brand-700 dark:text-brand-200">{hashtags}</p>
+            </CopyField>
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
               <span className="text-xs text-slate-500">
                 {copy?.model ?? 'AI'} · {formatDate(copy?.generated_at)}
               </span>
-              <CopyButton text={`${caption}\n\n${hashtags}`} target={postRef} label="Copy all" />
+              {/* Exactly the "Copy all" text for its select-and-Ctrl+C fallback; the fields above also contain
+                  their labels and Copy buttons, which must not end up in the post. */}
+              <pre ref={postRef} aria-hidden="true" className="sr-only" style={{ whiteSpace: 'pre-wrap' }}>
+                {post}
+              </pre>
+              <CopyButton text={post} target={postRef} label="Copy all" />
             </div>
           </>
         ) : (

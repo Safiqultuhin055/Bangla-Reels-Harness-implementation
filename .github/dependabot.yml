@@ -6,6 +6,11 @@ updates:
     schedule:
       interval: weekly
     open-pull-requests-limit: 5
+    # requirements-tts.txt (MMS voice) is never installed in CI, so a green run would say nothing about these.
+    # Bump them by hand and run tests/test_tts_mms.py locally (see CONTRIBUTING.md).
+    ignore:
+      - dependency-name: torch
+      - dependency-name: transformers
 
   - package-ecosystem: npm
     directory: /frontend

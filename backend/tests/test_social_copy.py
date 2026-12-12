@@ -187,6 +187,19 @@ def test_social_copy_llm_failure_stores_error_and_keeps_project_status(client, e
     copy = _detail(client, editor, pid)["story"]["social_copy"]
     assert copy["error"] is None and copy["title"] == SOCIAL_COPY["title"]
 
+    # A failed Regenerate keeps the earlier copy next to the error; the next success clears the error.
+    good = copy
+    llm.fail_social_with = LLMRateLimitError("Rate limit reached; try again later")
+    assert client.post(f"{API}/projects/{pid}/social-copy", headers=auth(editor)).status_code == 202
+    copy = _detail(client, editor, pid)["story"]["social_copy"]
+    assert "Rate limit" in copy["error"] and copy["pending"] is False
+    assert {k: copy[k] for k in ("title", "caption", "hashtags", "model", "generated_at")} == \
+        {k: good[k] for k in ("title", "caption", "hashtags", "model", "generated_at")}
+    llm.fail_social_with = None
+    assert client.post(f"{API}/projects/{pid}/social-copy", headers=auth(editor)).status_code == 202
+    copy = _detail(client, editor, pid)["story"]["social_copy"]
+    assert copy["error"] is None and copy["title"] == SOCIAL_COPY["title"]
+
 
 def test_social_copy_pending_marker(client, editor, fakes):
     from app.database.session import session_scope

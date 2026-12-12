@@ -156,7 +156,7 @@ export interface SocialCopy {
   hashtags: string[]
   generated_at: string | null
   model: string | null
-  /** Set (with no title/caption) when the last attempt failed. */
+  /** Set when the last attempt failed; an earlier title/caption/hashtags, if any, are kept alongside it. */
   error: string | null
   /** A generation job is queued or running; the previous copy, if any, is still shown. */
   pending: boolean

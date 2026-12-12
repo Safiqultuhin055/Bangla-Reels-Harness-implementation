@@ -46,8 +46,10 @@ To avoid escaping problems with Windows drive letters in filter graphs, FFmpeg r
 
 | Preset | Resolution | FPS | x264 | Measured on target PC |
 |---|---|---|---|---|
-| `preview` | 540×960 | 24 | veryfast, CRF 28, AAC 128k | ~15–18 s render for 60 s of video (clips ~5 s, compose ~10 s) |
-| `final` | 1080×1920 | 30 | medium, CRF 20, AAC 192k | ~78–92 s render (clips ~28–39 s, compose ~49–51 s); ~17 MB output |
+| `preview` | 540×960 | 24 | veryfast, CRF 28, AAC 128k | ~5.7–6.6 s render for 60 s of video (clips ~1.7–2.6 s, narration mix + compose ~4 s) |
+| `final` | 1080×1920 | 30 | medium, CRF 20, AAC 192k | ~36–40 s render (clips ~11–14.5 s, compose ~23–26 s); ~17 MB output |
+
+Measured on 2026-12-12 with the setup described under *Parallel scene clips* below (Intel i7-1355U, FFmpeg 8.1.1, 7 placeholder images); the lower figure is 3 clips at a time (the `auto` choice there), the higher one clip at a time. Expect longer times on a busy or throttled machine.
 
 The render's own stage timings (narration mix, each scene clip, final compose) are stored with every render; see **Overview → Time breakdown** or `GET /projects/{id}/timings`.
 

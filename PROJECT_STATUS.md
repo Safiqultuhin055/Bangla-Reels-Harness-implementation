@@ -51,7 +51,7 @@ Bug found during live setup and fixed: openai 3.x rejected the `httpx.Timeout` o
 | 4. Human approval | ✅ Done | `interrupt()`/`Command(resume)`, approve / reject / revise (story or scenes), approval history, edits while paused, PostgresSaver persistence, restart-safe, crash recovery and retry |
 | 5. Media generation | ✅ Done (images: placeholder) | Placeholder images, ComfyUI adapter (not live-tested, no ComfyUI here), validated per-scene uploads, MMS Bangla TTS (tested), SRT + ASS subtitles, music upload |
 | 6. Video rendering | ✅ Done | Ken Burns clips, xfade, burned Bangla subtitles, narration fitting, ducked music, H.264/AAC 1080×1920, preview mode, Final Video QA |
-| 7. Finalization | ✅ Mostly done | 112 automated tests passing, security controls, 11 documents, PowerShell scripts. Pending: live Ollama Cloud run, a native-speaker listening review of the TTS voice |
+| 7. Finalization | ✅ Mostly done | 142 automated tests passing, security controls, 11 documents, PowerShell scripts. Pending: live Ollama Cloud run, a native-speaker listening review of the TTS voice |
 
 ## Feature matrix
 
@@ -76,15 +76,15 @@ Bug found during live setup and fixed: openai 3.x rejected the `httpx.Timeout` o
 
 ## Test results (actually executed)
 
-`cd backend; .\.venv\Scripts\python.exe -m pytest` on 2026-12-05, against your PostgreSQL 18 (`bangla_reels_test`):
+`cd backend; .\.venv\Scripts\python.exe -m pytest` on 2026-12-12, against your PostgreSQL 18 (`bangla_reels_test`):
 
 ```
-112 passed, 2 skipped in 135.91s
+142 passed, 2 skipped in 321.88s
 ```
 
-Live (`RUN_LIVE_OLLAMA=1`, provider Gemini): `2 passed in 86.60s`.
+Live (`RUN_LIVE_OLLAMA=1`, provider Gemini), on 2026-12-05: `2 passed in 86.60s`.
 
-(An earlier run on a temporary cluster gave the same result.)
+(On 2026-12-05 the suite had 114 tests: `112 passed, 2 skipped in 135.91s`, the same on a temporary cluster.)
 
 - **Skipped:** the 2 live Ollama tests (opt-in with `RUN_LIVE_OLLAMA=1`; no key yet).
 - **Coverage:**
